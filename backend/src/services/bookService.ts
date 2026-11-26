@@ -41,6 +41,8 @@ export function filterCatalog(
     id?: string | null;
     genre?: string | null;
     sort?: string;
+    maxPrice?: number;
+    minRating?: number;
     page?: number;
     limit?: number;
   }
@@ -50,11 +52,15 @@ export function filterCatalog(
   const id = params.id;
   const genre = params.genre;
   const sort = params.sort || 'none';
-  const page = Math.max(1, Number(params.page) || 1);
+  const requestedPage = Number(params.page);
+  const page =
+    Number.isFinite(requestedPage) && requestedPage > 0
+      ? Math.floor(requestedPage)
+      : 1;
   const requestedLimit = Number(params.limit);
   const limit =
     Number.isFinite(requestedLimit) && requestedLimit > 0
-      ? Math.min(Math.floor(requestedLimit), MAX_LIMIT)
+      ? Math.min(Math.max(1, Math.floor(requestedLimit)), MAX_LIMIT)
       : 0;
 
   if (isbn || id) {
@@ -74,6 +80,14 @@ export function filterCatalog(
         book.author.toLowerCase().includes(query) ||
         book.isbn.toLowerCase().includes(query)
     );
+  }
+  const maxPrice = params.maxPrice;
+  if (maxPrice !== undefined) {
+    result = result.filter((book) => book.price <= maxPrice);
+  }
+  const minRating = params.minRating;
+  if (minRating !== undefined) {
+    result = result.filter((book) => book.rating >= minRating);
   }
 
   if (sort === 'price-asc') {

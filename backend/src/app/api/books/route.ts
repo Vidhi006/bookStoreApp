@@ -15,12 +15,43 @@ export async function GET(request: Request) {
   const id = searchParams.get('id');
   const genre = searchParams.get('genre');
   const sort = searchParams.get('sort') || 'none';
+  const maxPriceParam = searchParams.get('maxPrice');
+  const minRatingParam = searchParams.get('minRating');
+  const maxPrice = maxPriceParam === null ? undefined : Number(maxPriceParam);
+  const minRating = minRatingParam === null ? undefined : Number(minRatingParam);
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
   const limit = Number(searchParams.get('limit'));
 
+  if (
+    (maxPriceParam !== null &&
+      (maxPriceParam.trim() === '' ||
+        !Number.isFinite(Number(maxPriceParam)) ||
+        Number(maxPriceParam) < 0)) ||
+    (minRatingParam !== null &&
+      (minRatingParam.trim() === '' ||
+        !Number.isFinite(Number(minRatingParam)) ||
+        Number(minRatingParam) < 0 ||
+        Number(minRatingParam) > 5))
+  ) {
+    return NextResponse.json(
+      { error: 'maxPrice must be non-negative and minRating must be between 0 and 5.' },
+      { status: 400 }
+    );
+  }
+
   try {
     const catalog = await getCatalog();
-    const result = filterCatalog(catalog, { search, isbn, id, genre, sort, page, limit });
+    const result = filterCatalog(catalog, {
+      search,
+      isbn,
+      id,
+      genre,
+      sort,
+      maxPrice,
+      minRating,
+      page,
+      limit,
+    });
 
     if (isbn || id) {
       if (!result.book) {
@@ -37,12 +68,31 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('[books GET error]:', err);
+    if (isbn || id) {
+      return NextResponse.json(
+        { error: 'Book lookup is temporarily unavailable.' },
+        { status: 503 }
+      );
+    }
+
     const fallback = fallbackCatalog(search, genre);
-    return NextResponse.json({
-      count: fallback.length,
-      total: fallback.length,
-      books: fallback,
+    const result = filterCatalog(fallback, {
+      search,
+      genre,
+      sort,
+      maxPrice,
+      minRating,
+      page,
+      limit,
     });
+    return NextResponse.json(
+      {
+        ...result.list,
+        fallback: true,
+        error: 'Database unavailable; returning the filtered fallback catalog.',
+      },
+      { status: 503 }
+    );
   }
 }
 
