@@ -5,7 +5,8 @@
  * network request — all request logic lives in `src/services/*`.
  *
  * Backend handlers stay where Next.js expects them (`src/app/api/**\/route.ts`).
- * This file is the single frontend source of truth for those paths.
+ * This file is the
+  * single frontend source of truth for those paths.
  */
 
 const API_ROOT = '/api';
@@ -62,6 +63,8 @@ export interface BookListQuery {
   id?: string;
   genre?: string;
   sort?: string;
+  maxPrice?: number;
+  minRating?: number;
   page?: number;
   limit?: number;
 }

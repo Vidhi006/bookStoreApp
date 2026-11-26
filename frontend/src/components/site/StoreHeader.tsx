@@ -20,6 +20,7 @@ import {
 } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
 import { useTheme } from '@/context/ThemeContext';
+import { serializeCatalogUrlState } from '@/utils/catalogUrlState';
 
 export const StoreHeader: React.FC = () => {
   const router = useRouter();
@@ -55,8 +56,11 @@ export const StoreHeader: React.FC = () => {
   };
 
   const applySearch = (searchQuery: string) => {
+    if (window.location.pathname !== '/') {
+      const nextFilters = { ...filters, searchQuery };
+      router.push(`/${serializeCatalogUrlState(nextFilters, 1)}`);
+    }
     setFilters((prev) => ({ ...prev, searchQuery }));
-    if (window.location.pathname !== '/') router.push('/');
   };
 
   const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {

@@ -1,7 +1,7 @@
 'use client';
 
-import React from 'react';
-import { Drawer, List, Button, Typography, Space, Empty, Tag } from 'antd';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, Drawer, List, Button, Typography, Space, Empty, Tag, Spin } from 'antd';
 import {
   HeartFilled,
   DeleteOutlined,
@@ -19,9 +19,41 @@ export const WishlistDrawer: React.FC = () => {
     toggleWishlist,
     addToCart,
     books,
+    ensureBooksLoaded,
   } = useBookStore();
 
   const wishlistBooks = books.filter((book) => wishlist.has(book.id));
+  const wishlistBookIds = useMemo(() => Array.from(wishlist), [wishlist]);
+  const [loadingBooks, setLoadingBooks] = useState(false);
+  const [booksError, setBooksError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    if (!isWishlistOpen || wishlistBookIds.length === 0) {
+      setLoadingBooks(false);
+      setBooksError(null);
+      return;
+    }
+
+    let active = true;
+    setLoadingBooks(true);
+    setBooksError(null);
+    void ensureBooksLoaded(wishlistBookIds)
+      .catch((error) => {
+        if (active) {
+          setBooksError(
+            error instanceof Error ? error.message : 'Could not load wishlist books.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingBooks(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [ensureBooksLoaded, isWishlistOpen, retryCount, wishlistBookIds]);
 
   return (
     <Drawer
@@ -43,7 +75,29 @@ export const WishlistDrawer: React.FC = () => {
       open={isWishlistOpen}
       width={420}
     >
-      {wishlistBooks.length === 0 ? (
+      {booksError && (
+        <Alert
+          style={{ marginBottom: '16px' }}
+          type="warning"
+          showIcon
+          message="Some wishlist books could not be loaded."
+          description={booksError}
+          action={
+            <Button size="small" onClick={() => setRetryCount((count) => count + 1)}>
+              Retry
+            </Button>
+          }
+        />
+      )}
+      {loadingBooks ? (
+        <div style={{ padding: '60px 0', textAlign: 'center' }}>
+          <Spin />
+        </div>
+      ) : wishlistBooks.length === 0 && booksError ? (
+        <Empty description="Unable to load saved books" />
+      ) : wishlistBooks.length === 0 && wishlist.size > 0 ? (
+        <Empty description="Saved books are no longer available" />
+      ) : wishlistBooks.length === 0 ? (
         <div style={{ padding: '60px 0', textAlign: 'center' }}>
           <Empty
             description="Your saved collection is empty"

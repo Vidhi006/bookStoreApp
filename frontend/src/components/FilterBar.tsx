@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Input, Select, Slider } from 'antd';
 import { SearchOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
@@ -8,9 +8,57 @@ import { GENRE_LIST } from '@/data/initialBooks';
 import { DEFAULT_FILTER_STATE } from '@/types';
 
 export const FilterBar: React.FC = () => {
-  const { filters, setFilters, filteredBooks, books } = useBookStore();
+  const { filters, setFilters, catalogPageBooks, catalogTotal } = useBookStore();
+  const [searchValue, setSearchValue] = useState(filters.searchQuery);
+  const [priceDraft, setPriceDraft] = useState(filters.maxPrice);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setSearchValue(filters.searchQuery);
+    if (searchTimer.current !== null) {
+      clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+    }
+  }, [filters.searchQuery]);
+
+  useEffect(() => {
+    setPriceDraft(filters.maxPrice);
+  }, [filters.maxPrice]);
+
+  useEffect(
+    () => () => {
+      if (searchTimer.current !== null) clearTimeout(searchTimer.current);
+    },
+    []
+  );
+
+  const handleSearchChange = (value: string) => {
+    setSearchValue(value);
+    if (searchTimer.current !== null) clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      searchTimer.current = null;
+      setFilters((prev) =>
+        prev.searchQuery === value ? prev : { ...prev, searchQuery: value }
+      );
+    }, 300);
+  };
+
+  const clearSearch = () => {
+    if (searchTimer.current !== null) {
+      clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+    }
+    setSearchValue('');
+    setFilters((prev) => ({ ...prev, searchQuery: '' }));
+  };
 
   const handleReset = () => {
+    if (searchTimer.current !== null) {
+      clearTimeout(searchTimer.current);
+      searchTimer.current = null;
+    }
+    setSearchValue('');
+    setPriceDraft(DEFAULT_FILTER_STATE.maxPrice);
     setFilters(DEFAULT_FILTER_STATE);
   };
 
@@ -27,8 +75,8 @@ export const FilterBar: React.FC = () => {
             prefix={<SearchOutlined style={{ color: '#C9C0B0' }} />}
             placeholder="Title or author…"
             allowClear
-            value={filters.searchQuery}
-            onChange={(e) => setFilters((prev) => ({ ...prev, searchQuery: e.target.value }))}
+            value={searchValue}
+            onChange={(e) => handleSearchChange(e.target.value)}
             style={{ borderRadius: '6px', height: '40px' }}
           />
         </div>
@@ -54,13 +102,18 @@ export const FilterBar: React.FC = () => {
               Max Price
             </label>
             <span className="filter-bar__price-value">
-              Rs. {filters.maxPrice.toLocaleString('en-IN')}
+              Rs. {priceDraft.toLocaleString('en-IN')}
             </span>
           </div>
           <Slider
             min={0} max={DEFAULT_FILTER_STATE.maxPrice} step={100}
-            value={filters.maxPrice}
-            onChange={(val) => setFilters((prev) => ({ ...prev, maxPrice: val }))}
+            value={priceDraft}
+            onChange={setPriceDraft}
+            onChangeComplete={(value) =>
+              setFilters((prev) =>
+                prev.maxPrice === value ? prev : { ...prev, maxPrice: value }
+              )
+            }
             tooltip={{
               formatter: (val) => (val == null ? '' : `Rs. ${val.toLocaleString('en-IN')}`),
             }}
@@ -121,7 +174,7 @@ export const FilterBar: React.FC = () => {
       {/* Stats bar */}
       <div className="filter-bar__stats">
         <span className="filter-bar__summary">
-          Showing <strong>{filteredBooks.length}</strong> of {books.length} titles
+          Showing <strong>{catalogPageBooks.length}</strong> of {catalogTotal} titles
         </span>
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {filters.selectedGenre !== 'All' && (
@@ -161,7 +214,7 @@ export const FilterBar: React.FC = () => {
               type="button"
               aria-label="Clear search filter"
               className="filter-bar__chip filter-bar__chip--search"
-              onClick={() => setFilters((p) => ({ ...p, searchQuery: '' }))}
+              onClick={clearSearch}
             >
               “{filters.searchQuery}” ×
             </button>

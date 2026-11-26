@@ -1,16 +1,48 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { Alert, Button, Spin } from 'antd';
 import { DeleteOutlined } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
 import { StoreShell } from '@/components/site/StoreShell';
 import { formatPrice } from '@/components/site/SiteBookCard';
 
 export default function WishlistPage() {
-  const { user, authReady, wishlist, books, toggleWishlist } = useBookStore();
+  const { user, authReady, wishlist, books, toggleWishlist, ensureBooksLoaded } = useBookStore();
   const items = books.filter((book) => wishlist.has(book.id));
+  const wishlistBookIds = useMemo(() => Array.from(wishlist), [wishlist]);
+  const [loadingBooks, setLoadingBooks] = useState(false);
+  const [booksError, setBooksError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  useEffect(() => {
+    if (!authReady || !user || wishlistBookIds.length === 0) {
+      setLoadingBooks(false);
+      setBooksError(null);
+      return;
+    }
+
+    let active = true;
+    setLoadingBooks(true);
+    setBooksError(null);
+    void ensureBooksLoaded(wishlistBookIds)
+      .catch((error) => {
+        if (active) {
+          setBooksError(
+            error instanceof Error ? error.message : 'Could not load wishlist books.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingBooks(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [authReady, ensureBooksLoaded, retryCount, user, wishlistBookIds]);
 
   if (!authReady) return null;
 
@@ -44,16 +76,47 @@ export default function WishlistPage() {
       <div className="site-container wishlist-page">
         <section className="wishlist-panel">
           <h1 className="wishlist-panel__heading">
-            My Wishlist ({String(items.length).padStart(2, '0')})
+            My Wishlist ({String(wishlist.size).padStart(2, '0')})
           </h1>
 
-          {items.length === 0 ? (
+          {booksError && (
+            <Alert
+              style={{ marginBottom: '16px' }}
+              type="warning"
+              showIcon
+              message="Some wishlist books could not be loaded."
+              description={booksError}
+              action={
+                <Button size="small" onClick={() => setRetryCount((count) => count + 1)}>
+                  Retry
+                </Button>
+              }
+            />
+          )}
+
+          {loadingBooks ? (
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 0' }}>
+              <Spin />
+            </div>
+          ) : items.length === 0 && !booksError && wishlist.size === 0 ? (
             <div className="empty-state">
               <div className="empty-state__title">Your wishlist is empty</div>
               <div className="empty-state__text">Tap the heart on any book to save it for later.</div>
               <Link href="/" className="btn btn--maroon">
                 Browse books
               </Link>
+            </div>
+          ) : items.length === 0 && !booksError ? (
+            <div className="empty-state">
+              <div className="empty-state__title">Wishlist books unavailable</div>
+              <div className="empty-state__text">Please try loading your wishlist again.</div>
+              <button
+                type="button"
+                className="btn btn--outline"
+                onClick={() => setRetryCount((count) => count + 1)}
+              >
+                Retry
+              </button>
             </div>
           ) : (
             items.map((book) => (

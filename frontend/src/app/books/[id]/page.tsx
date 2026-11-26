@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Spin, message } from 'antd';
 import { HeartFilled, HeartOutlined, StarFilled } from '@ant-design/icons';
@@ -13,7 +13,7 @@ export default function BookDetailPage() {
   const router = useRouter();
   const {
     books,
-    catalogLoading,
+    ensureBookLoaded,
     addToCart,
     toggleWishlist,
     isInWishlist,
@@ -24,8 +24,46 @@ export default function BookDetailPage() {
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [bookLoading, setBookLoading] = useState(!book);
+  const [bookError, setBookError] = useState<string | null>(null);
+  const [bookNotFound, setBookNotFound] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
 
-  if (catalogLoading && !book) {
+  useEffect(() => {
+    let active = true;
+    if (book) {
+      setBookLoading(false);
+      setBookError(null);
+      setBookNotFound(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setBookLoading(true);
+    setBookError(null);
+    setBookNotFound(false);
+    void ensureBookLoaded(params.id)
+      .then((loadedBook) => {
+        if (active && !loadedBook) setBookNotFound(true);
+      })
+      .catch((error) => {
+        if (active) {
+          setBookError(
+            error instanceof Error ? error.message : 'Could not load this book.'
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setBookLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [book, ensureBookLoaded, loadAttempt, params.id]);
+
+  if (bookLoading && !book) {
     return (
       <StoreShell crumbs={[{ label: 'Book' }]}>
         <div style={{ display: 'flex', justifyContent: 'center', padding: '120px 0' }}>
@@ -39,10 +77,22 @@ export default function BookDetailPage() {
     return (
       <StoreShell crumbs={[{ label: 'Book' }]}>
         <div className="site-container empty-state">
-          <div className="empty-state__title">Book not found</div>
-          <div className="empty-state__text">This title may have been removed from the catalogue.</div>
-          <button type="button" className="btn btn--maroon" onClick={() => router.push('/')}>
-            Back to books
+          <div className="empty-state__title">
+            {bookNotFound ? 'Book not found' : 'Could not load book'}
+          </div>
+          <div className="empty-state__text">
+            {bookNotFound
+              ? 'This title may have been removed from the catalogue.'
+              : bookError || 'Please try again.'}
+          </div>
+          <button
+            type="button"
+            className="btn btn--maroon"
+            onClick={() =>
+              bookNotFound ? router.push('/') : setLoadAttempt((attempt) => attempt + 1)
+            }
+          >
+            {bookNotFound ? 'Back to books' : 'Retry'}
           </button>
         </div>
       </StoreShell>
@@ -51,7 +101,6 @@ export default function BookDetailPage() {
 
   const outOfStock = book.stock <= 0;
   const reviews = book.reviews || [];
-  const bookNumber = Math.max(1, books.findIndex((item) => item.id === book.id) + 1);
 
   const submitReview = async () => {
     if (!comment.trim()) {
@@ -68,7 +117,7 @@ export default function BookDetailPage() {
   };
 
   return (
-    <StoreShell crumbs={[{ label: `Book(${String(bookNumber).padStart(2, '0')})` }]}>
+    <StoreShell crumbs={[{ label: 'Book' }]}>
       <div className="site-container product-page">
         <div className="product-layout">
           <div className="product-gallery">

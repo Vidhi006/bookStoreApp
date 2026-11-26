@@ -1,32 +1,27 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Spin } from 'antd';
+import React from 'react';
+import { Alert, Button, Spin } from 'antd';
 import { useBookStore } from '@/context/BookStoreContext';
 import { StoreShell } from '@/components/site/StoreShell';
 import { SiteBookCard } from '@/components/site/SiteBookCard';
 import { FilterBar } from '@/components/FilterBar';
 
-const PAGE_SIZE = 12;
 const PAGE_WINDOW = 4;
 
 export default function HomePage() {
-  const { filteredBooks, catalogLoading, filters } = useBookStore();
-  const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    setPage(1);
-  }, [
-    filters.searchQuery,
-    filters.sortBy,
-    filters.selectedGenre,
-    filters.maxPrice,
-    filters.minRating,
-  ]);
-
-  const totalPages = Math.max(1, Math.ceil(filteredBooks.length / PAGE_SIZE));
-  const safePage = Math.min(page, totalPages);
-  const visible = filteredBooks.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const {
+    catalogPageBooks,
+    catalogTotal,
+    catalogPage,
+    setCatalogPage,
+    catalogTotalPages,
+    catalogLoading,
+    catalogError,
+    retryCatalog,
+  } = useBookStore();
+  const totalPages = Math.max(1, catalogTotalPages);
+  const safePage = Math.min(catalogPage, totalPages);
   const windowStart = Math.min(
     Math.max(1, safePage),
     Math.max(1, totalPages - PAGE_WINDOW + 1)
@@ -42,24 +37,44 @@ export default function HomePage() {
         <div className="home-toolbar">
           <div className="home-toolbar__left">
             <h1 className="home-toolbar__title">Books</h1>
-            <span className="home-toolbar__count">({filteredBooks.length} Items)</span>
+            <span className="home-toolbar__count">({catalogTotal} Items)</span>
           </div>
         </div>
 
         <FilterBar />
 
+        {catalogError && (
+          <Alert
+            style={{ marginBottom: '16px' }}
+            message="Catalog notice"
+            description={catalogError}
+            type="warning"
+            showIcon
+            action={
+              <Button size="small" onClick={retryCatalog} disabled={catalogLoading}>
+                Retry
+              </Button>
+            }
+          />
+        )}
+
         {catalogLoading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '90px 0' }}>
             <Spin size="large" />
           </div>
-        ) : visible.length === 0 ? (
+        ) : catalogPageBooks.length === 0 && !catalogError ? (
           <div className="empty-state">
             <div className="empty-state__title">No books found</div>
             <div className="empty-state__text">Try a different search or filter.</div>
           </div>
+        ) : catalogPageBooks.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-state__title">Catalog unavailable</div>
+            <div className="empty-state__text">Please retry in a moment.</div>
+          </div>
         ) : (
           <div className="book-grid book-grid--home">
-            {visible.map((book) => (
+            {catalogPageBooks.map((book) => (
               <SiteBookCard key={book.id} book={book} />
             ))}
           </div>
@@ -70,7 +85,7 @@ export default function HomePage() {
             <button
               type="button"
               className="pagination__btn"
-              onClick={() => setPage((prev) => Math.max(1, prev - 1))}
+              onClick={() => setCatalogPage((prev) => Math.max(1, prev - 1))}
               disabled={safePage === 1}
               aria-label="Previous page"
             >
@@ -81,7 +96,7 @@ export default function HomePage() {
                 key={pageNumber}
                 type="button"
                 className={`pagination__btn ${safePage === pageNumber ? 'is-active' : ''}`}
-                onClick={() => setPage(pageNumber)}
+                onClick={() => setCatalogPage(pageNumber)}
               >
                 {pageNumber}
               </button>
@@ -89,7 +104,7 @@ export default function HomePage() {
             <button
               type="button"
               className="pagination__btn"
-              onClick={() => setPage((prev) => Math.min(totalPages, prev + 1))}
+              onClick={() => setCatalogPage((prev) => Math.min(totalPages, prev + 1))}
               disabled={safePage === totalPages}
               aria-label="Next page"
             >

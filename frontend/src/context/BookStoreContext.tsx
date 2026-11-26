@@ -1,22 +1,106 @@
 'use client';
 
-import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { usePathname } from 'next/navigation';
 import { Address, Book, CartItem, DEFAULT_FILTER_STATE, Order, FilterState, User } from '@/types';
 import { INITIAL_BOOKS } from '@/data/initialBooks';
 import { message } from 'antd';
 import { authService } from '@/services/authService';
 import { bookService } from '@/services/bookService';
+import type { BookListResponse } from '@/services/bookService';
 import { orderService } from '@/services/orderService';
 import { userService } from '@/services/userService';
 import { cartService } from '@/services/cartService';
 import { wishlistService } from '@/services/wishlistService';
+import {
+  parseCatalogUrlState,
+  serializeCatalogUrlState,
+} from '@/utils/catalogUrlState';
 
 export type AuthModalTab = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
+
+export const CATALOG_PAGE_SIZE = 12;
+
+const CATALOG_PAGE_CACHE_TTL = 15_000;
+const MAX_CACHED_CATALOG_PAGES = 20;
+
+function mergeBooks(current: Book[], incoming: Book[]): Book[] {
+  const booksById = new Map<string, Book>();
+  for (const book of current) booksById.set(book.id, book);
+  for (const book of incoming) booksById.set(book.id, book);
+  return Array.from(booksById.values());
+}
+
+function getLocalFallbackPage(filters: FilterState, requestedPage: number): BookListResponse {
+  const search = filters.searchQuery.trim().toLowerCase();
+  let matches = INITIAL_BOOKS.filter((book) => {
+    const matchesSearch =
+      !search ||
+      book.title.toLowerCase().includes(search) ||
+      book.author.toLowerCase().includes(search) ||
+      book.isbn.toLowerCase().includes(search);
+    const matchesGenre =
+      filters.selectedGenre === 'All' || book.genre === filters.selectedGenre;
+    return (
+      matchesSearch &&
+      matchesGenre &&
+      book.price <= filters.maxPrice &&
+      book.rating >= filters.minRating
+    );
+  });
+
+  if (filters.sortBy === 'price-asc') {
+    matches = [...matches].sort((a, b) => a.price - b.price);
+  } else if (filters.sortBy === 'price-desc') {
+    matches = [...matches].sort((a, b) => b.price - a.price);
+  } else if (filters.sortBy === 'rating-desc') {
+    matches = [...matches].sort((a, b) => b.rating - a.rating);
+  } else if (filters.sortBy === 'newest') {
+    matches = [...matches].sort((a, b) => b.publishedYear - a.publishedYear);
+  }
+
+  const total = matches.length;
+  const totalPages = Math.max(1, Math.ceil(total / CATALOG_PAGE_SIZE));
+  const page = Math.min(Math.max(1, requestedPage), totalPages);
+  const books = matches.slice((page - 1) * CATALOG_PAGE_SIZE, page * CATALOG_PAGE_SIZE);
+
+  return {
+    books,
+    count: books.length,
+    total,
+    page,
+    limit: CATALOG_PAGE_SIZE,
+    totalPages,
+    fallback: true,
+    error: 'The catalog API is unavailable. Showing built-in sample books.',
+  };
+}
+
+function writeCatalogBrowserUrl(
+  filters: FilterState,
+  page: number,
+  mode: 'push' | 'replace'
+): void {
+  if (typeof window === 'undefined' || window.location.pathname !== '/') return;
+
+  const search = serializeCatalogUrlState(filters, page, window.location.search);
+  const nextUrl = `/${search}${window.location.hash}`;
+  const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  if (nextUrl === currentUrl) return;
+
+  if (mode === 'push') {
+    window.history.pushState(window.history.state, '', nextUrl);
+  } else {
+    window.history.replaceState(window.history.state, '', nextUrl);
+  }
+}
 
 interface BookStoreContextType {
   // Books Catalog & Indexing
   books: Book[];
   isbnMap: Map<string, Book>;
+  ensureBookLoaded: (bookId: string) => Promise<Book | null>;
+  ensureBooksLoaded: (bookIds: string[]) => Promise<void>;
   addBook: (newBook: Omit<Book, 'id'>) => Promise<void>;
   selectedBook: Book | null;
   setSelectedBook: (book: Book | null) => void;
@@ -51,11 +135,18 @@ interface BookStoreContextType {
   placeOrder: (customer: { name: string; email: string; address: string; mobile?: string }) => Promise<Order | null>;
   updateOrderStatus: (orderId: string, status: Order['status']) => Promise<void>;
   catalogLoading: boolean;
+  catalogError: string | null;
+  retryCatalog: () => void;
 
   // Filter & Search
   filters: FilterState;
   setFilters: React.Dispatch<React.SetStateAction<FilterState>>;
-  filteredBooks: Book[];
+  catalogPageBooks: Book[];
+  catalogTotal: number;
+  catalogPage: number;
+  catalogPageSize: number;
+  setCatalogPage: React.Dispatch<React.SetStateAction<number>>;
+  catalogTotalPages: number;
 
   // Navigation & Drawers
   isCartOpen: boolean;
@@ -91,9 +182,27 @@ interface BookStoreContextType {
 const BookStoreContext = createContext<BookStoreContextType | undefined>(undefined);
 
 export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  // 1. Books State
+  const pathname = usePathname();
+  // The shared collection is a cache of books loaded by page or on demand.
   const [books, setBooks] = useState<Book[]>([]);
+  const booksRef = useRef<Book[]>([]);
+  const bookRequests = useRef(new Map<string, Promise<Book | null>>());
+  const [catalogPageBooks, setCatalogPageBooks] = useState<Book[]>([]);
+  const [catalogTotal, setCatalogTotal] = useState(0);
+  const [catalogPage, setCatalogPageState] = useState(1);
+  const catalogPageRef = useRef(1);
+  const [catalogTotalPages, setCatalogTotalPages] = useState(1);
+  const catalogTotalPagesRef = useRef(1);
   const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
+  const [catalogRetryVersion, setCatalogRetryVersion] = useState(0);
+  const catalogPageCache = useRef(
+    new Map<string, { response: BookListResponse; cachedAt: number }>()
+  );
+  const catalogRequestSequence = useRef(0);
+  const activeCatalogRequest = useRef<AbortController | null>(null);
+  const hasCatalogResult = useRef(false);
+  const catalogUsesFallback = useRef(false);
   const [selectedBook, setSelectedBook] = useState<Book | null>(null);
 
   // 2. Hash Map Index for ISBN Fast Lookup
@@ -125,7 +234,329 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [activeView, setActiveView] = useState<'store' | 'public-archive' | 'admin'>('store');
 
   // 7. Search & Filters State
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
+  const [filters, setFilterState] = useState<FilterState>(DEFAULT_FILTER_STATE);
+  const filtersRef = useRef(filters);
+  const [catalogUrlReady, setCatalogUrlReady] = useState(false);
+  const setFilters = useCallback<React.Dispatch<React.SetStateAction<FilterState>>>((next) => {
+    const previous = filtersRef.current;
+    const updated = typeof next === 'function' ? next(previous) : next;
+    const resetPage = catalogPageRef.current !== 1;
+    const changed =
+      previous.searchQuery !== updated.searchQuery ||
+      previous.selectedGenre !== updated.selectedGenre ||
+      previous.maxPrice !== updated.maxPrice ||
+      previous.minRating !== updated.minRating ||
+      previous.sortBy !== updated.sortBy;
+
+    if (changed || resetPage) {
+      activeCatalogRequest.current?.abort();
+      catalogRequestSequence.current += 1;
+    }
+
+    if (changed || resetPage) {
+      setCatalogPageBooks([]);
+      setCatalogLoading(true);
+      setCatalogError(null);
+    }
+
+    if (changed) {
+      filtersRef.current = updated;
+      setFilterState(updated);
+      setCatalogTotal(0);
+      setCatalogTotalPages(1);
+      catalogTotalPagesRef.current = 1;
+    }
+    catalogPageRef.current = 1;
+    setCatalogPageState(1);
+    if (changed || resetPage) {
+      writeCatalogBrowserUrl(updated, 1, 'push');
+    }
+  }, []);
+
+  const setCatalogPage = useCallback<React.Dispatch<React.SetStateAction<number>>>((next) => {
+    const requested =
+      typeof next === 'function' ? next(catalogPageRef.current) : next;
+    const normalized = Number.isFinite(requested) ? Math.floor(requested) : 1;
+    const updated = Math.min(
+      Math.max(1, normalized),
+      Math.max(1, catalogTotalPagesRef.current)
+    );
+    if (updated === catalogPageRef.current) return;
+    catalogPageRef.current = updated;
+    activeCatalogRequest.current?.abort();
+    catalogRequestSequence.current += 1;
+    setCatalogPageState(updated);
+    setCatalogPageBooks([]);
+    setCatalogLoading(true);
+    setCatalogError(null);
+    writeCatalogBrowserUrl(filtersRef.current, updated, 'push');
+  }, []);
+
+  const cacheBooks = useCallback((incoming: Book[]) => {
+    const merged = mergeBooks(booksRef.current, incoming);
+    booksRef.current = merged;
+    setBooks(merged);
+  }, []);
+
+  const ensureBookLoaded = useCallback((bookId: string): Promise<Book | null> => {
+    const cached = booksRef.current.find((book) => book.id === bookId);
+    if (cached) return Promise.resolve(cached);
+
+    const pending = bookRequests.current.get(bookId);
+    if (pending) return pending;
+
+    const request = bookService.getById(bookId).then(({ ok, status, data }) => {
+      if (status === 404) return null;
+      if (!ok || !data.book) {
+        throw new Error(data.error || `Could not load book ${bookId}.`);
+      }
+      cacheBooks([data.book]);
+      return data.book;
+    }).finally(() => {
+      bookRequests.current.delete(bookId);
+    });
+
+    bookRequests.current.set(bookId, request);
+    return request;
+  }, [cacheBooks]);
+
+  const ensureBooksLoaded = useCallback(async (bookIds: string[]) => {
+    const uniqueIds = Array.from(new Set(bookIds));
+    for (let index = 0; index < uniqueIds.length; index += CATALOG_PAGE_SIZE) {
+      await Promise.all(
+        uniqueIds
+          .slice(index, index + CATALOG_PAGE_SIZE)
+          .map(ensureBookLoaded)
+      );
+    }
+  }, [ensureBookLoaded]);
+
+  const retryCatalog = useCallback(() => {
+    catalogPageCache.current.clear();
+    setCatalogRetryVersion((version) => version + 1);
+  }, []);
+
+  const syncCatalogStateFromUrl = useCallback((search: string) => {
+    const state = parseCatalogUrlState(search);
+    const previous = filtersRef.current;
+    const filtersChanged =
+      previous.searchQuery !== state.filters.searchQuery ||
+      previous.selectedGenre !== state.filters.selectedGenre ||
+      previous.maxPrice !== state.filters.maxPrice ||
+      previous.minRating !== state.filters.minRating ||
+      previous.sortBy !== state.filters.sortBy;
+    const pageChanged = catalogPageRef.current !== state.page;
+
+    if (filtersChanged || pageChanged) {
+      activeCatalogRequest.current?.abort();
+      catalogRequestSequence.current += 1;
+      filtersRef.current = state.filters;
+      catalogPageRef.current = state.page;
+      setFilterState(state.filters);
+      setCatalogPageState(state.page);
+      setCatalogPageBooks([]);
+      setCatalogLoading(true);
+      setCatalogError(null);
+
+      if (filtersChanged) {
+        setCatalogTotal(0);
+        setCatalogTotalPages(1);
+        catalogTotalPagesRef.current = 1;
+      }
+    }
+
+    writeCatalogBrowserUrl(state.filters, state.page, 'replace');
+  }, []);
+
+  useEffect(() => {
+    if (window.location.pathname === '/') {
+      syncCatalogStateFromUrl(window.location.search);
+    }
+    setCatalogUrlReady(true);
+
+    const handlePopState = () => {
+      if (window.location.pathname === '/') {
+        syncCatalogStateFromUrl(window.location.search);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [syncCatalogStateFromUrl]);
+
+  useEffect(() => {
+    if (catalogUrlReady && pathname === '/') {
+      syncCatalogStateFromUrl(window.location.search);
+    }
+  }, [catalogUrlReady, pathname, syncCatalogStateFromUrl]);
+
+  const catalogQuery = useMemo(
+    () => ({
+      search: filters.searchQuery.trim(),
+      genre: filters.selectedGenre,
+      maxPrice: filters.maxPrice,
+      minRating: filters.minRating,
+      sort: filters.sortBy,
+      page: catalogPage,
+      limit: CATALOG_PAGE_SIZE,
+    }),
+    [
+      filters.searchQuery,
+      filters.selectedGenre,
+      filters.maxPrice,
+      filters.minRating,
+      filters.sortBy,
+      catalogPage,
+    ]
+  );
+  const catalogQueryKey = JSON.stringify(catalogQuery);
+
+  const applyCatalogPage = useCallback((response: BookListResponse, fallback = false) => {
+    if (!Array.isArray(response.books)) {
+      throw new Error('The catalog response did not contain a books array.');
+    }
+
+    const pageBooks = response.books;
+    const total =
+      typeof response.total === 'number' &&
+      Number.isFinite(response.total) &&
+      response.total >= 0
+        ? response.total
+        : pageBooks.length;
+    const responseTotalPages =
+      typeof response.totalPages === 'number' &&
+      Number.isFinite(response.totalPages) &&
+      response.totalPages > 0
+        ? Math.floor(response.totalPages)
+        : Math.ceil(total / CATALOG_PAGE_SIZE);
+    const totalPages =
+      Math.max(1, responseTotalPages);
+    const responsePage =
+      typeof response.page === 'number' && Number.isFinite(response.page)
+        ? Math.floor(response.page)
+        : catalogPage;
+    const page = Math.min(Math.max(1, responsePage), totalPages);
+
+    setCatalogPageBooks(pageBooks);
+    setCatalogTotal(total);
+    setCatalogTotalPages(totalPages);
+    catalogTotalPagesRef.current = totalPages;
+    if (page !== catalogPage) {
+      catalogPageRef.current = page;
+      setCatalogPageState(page);
+      writeCatalogBrowserUrl(filtersRef.current, page, 'replace');
+    }
+    catalogUsesFallback.current = fallback;
+    hasCatalogResult.current = true;
+    cacheBooks(pageBooks);
+  }, [cacheBooks, catalogPage]);
+
+  useEffect(() => {
+    if (!catalogUrlReady) return;
+
+    const controller = new AbortController();
+    activeCatalogRequest.current = controller;
+    const requestId = ++catalogRequestSequence.current;
+    const fallbackFilters: FilterState = {
+      searchQuery: catalogQuery.search,
+      selectedGenre: catalogQuery.genre,
+      maxPrice: catalogQuery.maxPrice,
+      minRating: catalogQuery.minRating,
+      sortBy: catalogQuery.sort,
+    };
+    if (pathname !== '/') {
+      setCatalogLoading(false);
+      return () => {
+        controller.abort();
+        if (activeCatalogRequest.current === controller) activeCatalogRequest.current = null;
+      };
+    }
+
+    const cached = catalogPageCache.current.get(catalogQueryKey);
+
+    if (cached && Date.now() - cached.cachedAt < CATALOG_PAGE_CACHE_TTL) {
+      applyCatalogPage(cached.response);
+      setCatalogError(null);
+      setCatalogLoading(false);
+      return () => {
+        controller.abort();
+        if (activeCatalogRequest.current === controller) activeCatalogRequest.current = null;
+      };
+    }
+    if (cached) catalogPageCache.current.delete(catalogQueryKey);
+
+    setCatalogLoading(true);
+    setCatalogError(null);
+
+    const loadPage = async () => {
+      try {
+        const result = await bookService.list(catalogQuery, controller.signal);
+        if (controller.signal.aborted || requestId !== catalogRequestSequence.current) return;
+
+        if (result.data.fallback && Array.isArray(result.data.books)) {
+          applyCatalogPage(result.data, true);
+          setCatalogError(result.data.error || 'The catalog is using fallback data.');
+          return;
+        }
+        if (!result.ok) {
+          throw new Error(result.data.error || `Catalog request failed (${result.status}).`);
+        }
+        applyCatalogPage(result.data);
+
+        const responsePage =
+          typeof result.data.page === 'number' &&
+          Number.isFinite(result.data.page)
+            ? Math.floor(result.data.page)
+            : catalogQuery.page;
+        const responseKeys = new Set([
+          catalogQueryKey,
+          JSON.stringify({ ...catalogQuery, page: responsePage }),
+        ]);
+        Array.from(responseKeys).forEach((responseKey) => {
+          if (catalogPageCache.current.has(responseKey)) {
+            catalogPageCache.current.delete(responseKey);
+          }
+          if (catalogPageCache.current.size >= MAX_CACHED_CATALOG_PAGES) {
+            const oldestKey = catalogPageCache.current.keys().next().value;
+            if (oldestKey) catalogPageCache.current.delete(oldestKey);
+          }
+          catalogPageCache.current.set(responseKey, {
+            response: result.data,
+            cachedAt: Date.now(),
+          });
+        });
+      } catch (error) {
+        if (controller.signal.aborted || requestId !== catalogRequestSequence.current) return;
+
+        const messageText =
+          error instanceof Error ? error.message : 'Could not load the book catalog.';
+        if (!hasCatalogResult.current || catalogUsesFallback.current) {
+          const fallback = getLocalFallbackPage(fallbackFilters, catalogPage);
+          applyCatalogPage(fallback, true);
+          setCatalogError(`${messageText} Showing built-in sample books.`);
+        } else {
+          setCatalogError(messageText);
+        }
+      } finally {
+        if (!controller.signal.aborted && requestId === catalogRequestSequence.current) {
+          setCatalogLoading(false);
+        }
+      }
+    };
+
+    void loadPage();
+    return () => {
+      controller.abort();
+      if (activeCatalogRequest.current === controller) activeCatalogRequest.current = null;
+    };
+  }, [
+    applyCatalogPage,
+    catalogPage,
+    catalogQuery,
+    catalogQueryKey,
+    catalogRetryVersion,
+    catalogUrlReady,
+    pathname,
+  ]);
 
   // 8. Auth State
   const [authReady, setAuthReady] = useState(false);
@@ -135,9 +566,9 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [pendingVerificationEmail, setPendingVerificationEmail] = useState('');
   const [latestDispatchedCode, setLatestDispatchedCode] = useState<string | null>(null);
 
-  // Load persisted client state and database catalog
+  // Load persisted client state and orders.
   useEffect(() => {
-    const catalogController = new AbortController();
+    const controller = new AbortController();
 
     if (typeof window !== 'undefined') {
       try {
@@ -161,40 +592,20 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     };
 
-    const loadCatalog = async () => {
-      setCatalogLoading(true);
+    const loadOrders = async () => {
       try {
-        const [booksResult, ordersResult] = await Promise.all([
-          bookService.list({}, catalogController.signal),
-          orderService.list(catalogController.signal),
-        ]);
-        if (catalogController.signal.aborted) return;
-
-        const booksData = booksResult.data;
-        const ordersData = ordersResult.data;
-        if (Array.isArray(booksData.books) && booksData.books.length) {
-          setBooks(booksData.books);
-        } else {
-          setBooks(INITIAL_BOOKS);
-        }
-        if (Array.isArray(ordersData.orders)) {
-          setOrders(ordersData.orders);
-        }
-      } catch {
-        if (!catalogController.signal.aborted) {
-          setBooks(INITIAL_BOOKS);
-        }
-      } finally {
-        if (!catalogController.signal.aborted) {
-          setCatalogLoading(false);
-        }
+        const ordersResult = await orderService.list(controller.signal);
+        if (controller.signal.aborted || !ordersResult.ok) return;
+        if (Array.isArray(ordersResult.data.orders)) setOrders(ordersResult.data.orders);
+      } catch (error) {
+        if (!controller.signal.aborted) console.error('[orders load]', error);
       }
     };
 
     void loadAuthenticatedUser();
-    void loadCatalog();
+    void loadOrders();
 
-    return () => catalogController.abort();
+    return () => controller.abort();
   }, []);
 
   // Load only the signed-in user's cart/wishlist. Signed-out visitors see an empty cart.
@@ -232,6 +643,20 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     if (typeof window === 'undefined' || !user || cartOwnerId !== user.id) return;
     wishlistService.saveLocal(user.id, Array.from(wishlist));
   }, [wishlist, user, cartOwnerId]);
+
+  useEffect(() => {
+    const catalogBookIds = cart
+      .filter(({ book }) => !/^(gutendex-|ol-|google-)/.test(book.id))
+      .map((item) => item.book.id);
+    if (catalogBookIds.length === 0) return;
+    let active = true;
+    void ensureBooksLoaded(catalogBookIds).catch((error) => {
+      if (active) console.error('[cart book refresh]', error);
+    });
+    return () => {
+      active = false;
+    };
+  }, [cart, ensureBooksLoaded]);
 
   // Refresh saved cart lines from the live catalogue so prices/stock that were
   // changed in the database (e.g. the USD -> INR conversion) are reflected in
@@ -336,7 +761,8 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         message.error(data.error || 'Could not save book to the database.');
         return;
       }
-      setBooks((prev) => [created, ...prev]);
+      cacheBooks([created]);
+      retryCatalog();
       message.success(`"${created.title}" saved to inventory.`);
     } catch {
       message.error('Network error while saving book.');
@@ -472,7 +898,11 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         message.error(data.error || 'Could not save your review.');
         return false;
       }
-      setBooks((prev) => prev.map((book) => (book.id === bookId ? updated : book)));
+      cacheBooks([updated]);
+      setCatalogPageBooks((prev) =>
+        prev.map((book) => (book.id === bookId ? updated : book))
+      );
+      retryCatalog();
       message.success('Thanks! Your review has been posted.');
       return true;
     } catch {
@@ -504,9 +934,16 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         for (const line of data.stockUpdates as { id: string; stock: number }[]) {
           stocks.set(line.id, line.stock);
         }
-        setBooks((prev) =>
-          prev.map((book) => (stocks.has(book.id) ? { ...book, stock: stocks.get(book.id)! } : book))
+        const updatedCachedBooks = booksRef.current
+          .filter((book) => stocks.has(book.id))
+          .map((book) => ({ ...book, stock: stocks.get(book.id)! }));
+        cacheBooks(updatedCachedBooks);
+        setCatalogPageBooks((prev) =>
+          prev.map((book) =>
+            stocks.has(book.id) ? { ...book, stock: stocks.get(book.id)! } : book
+          )
         );
+        retryCatalog();
       }
       clearCart();
       setUndoStack([]);
@@ -532,33 +969,6 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       message.error('Network error while updating order.');
     }
   };  
-
-  // Filter & Search Logic
-  const filteredBooks = useMemo(() => {
-    let result = books.filter((book) => {
-      const matchesSearch =
-        book.title.toLowerCase().includes(filters.searchQuery.toLowerCase()) ||
-        book.author.toLowerCase().includes(filters.searchQuery.toLowerCase());
-      const matchesGenre =
-        filters.selectedGenre === 'All' || book.genre === filters.selectedGenre;
-      const matchesPrice = book.price <= filters.maxPrice;
-      const matchesRating = book.rating >= filters.minRating;
-
-      return matchesSearch && matchesGenre && matchesPrice && matchesRating;
-    });
-
-    if (filters.sortBy === 'price-asc') {
-      result = [...result].sort((a, b) => a.price - b.price);
-    } else if (filters.sortBy === 'price-desc') {
-      result = [...result].sort((a, b) => b.price - a.price);
-    } else if (filters.sortBy === 'rating-desc') {
-      result = [...result].sort((a, b) => b.rating - a.rating);
-    } else if (filters.sortBy === 'newest') {
-      result = [...result].sort((a, b) => b.publishedYear - a.publishedYear);
-    }
-
-    return result;
-  }, [books, filters]);
 
   // Auth Operations
   const login = async (email: string, password: string) => {
@@ -735,7 +1145,17 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       value={{
         books,
         catalogLoading,
+        catalogError,
+        retryCatalog,
+        catalogPageBooks,
+        catalogTotal,
+        catalogPage,
+        catalogPageSize: CATALOG_PAGE_SIZE,
+        setCatalogPage,
+        catalogTotalPages,
         isbnMap,
+        ensureBookLoaded,
+        ensureBooksLoaded,
         addBook,
         selectedBook,
         setSelectedBook,
@@ -760,7 +1180,6 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         updateOrderStatus,
         filters,
         setFilters,
-        filteredBooks,
         isCartOpen,
         setIsCartOpen,
         isWishlistOpen,
