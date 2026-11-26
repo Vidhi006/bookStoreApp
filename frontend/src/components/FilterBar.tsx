@@ -6,24 +6,36 @@ import { SearchOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
 import { GENRE_LIST } from '@/data/initialBooks';
 import { DEFAULT_FILTER_STATE } from '@/types';
+import type { FilterState, Book } from '@/types';
 
-export const FilterBar: React.FC = () => {
+interface FilterBarProps {
+  initialView?: {
+    filters: FilterState;
+    books: Book[];
+    total: number;
+  };
+}
+
+export const FilterBar: React.FC<FilterBarProps> = ({ initialView }) => {
   const { filters, setFilters, catalogPageBooks, catalogTotal } = useBookStore();
-  const [searchValue, setSearchValue] = useState(filters.searchQuery);
-  const [priceDraft, setPriceDraft] = useState(filters.maxPrice);
+  const visibleFilters = initialView?.filters ?? filters;
+  const visibleBooks = initialView?.books ?? catalogPageBooks;
+  const visibleTotal = initialView?.total ?? catalogTotal;
+  const [searchValue, setSearchValue] = useState(visibleFilters.searchQuery);
+  const [priceDraft, setPriceDraft] = useState(visibleFilters.maxPrice);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    setSearchValue(filters.searchQuery);
+    setSearchValue(visibleFilters.searchQuery);
     if (searchTimer.current !== null) {
       clearTimeout(searchTimer.current);
       searchTimer.current = null;
     }
-  }, [filters.searchQuery]);
+  }, [visibleFilters.searchQuery]);
 
   useEffect(() => {
-    setPriceDraft(filters.maxPrice);
-  }, [filters.maxPrice]);
+    setPriceDraft(visibleFilters.maxPrice);
+  }, [visibleFilters.maxPrice]);
 
   useEffect(
     () => () => {
@@ -87,7 +99,7 @@ export const FilterBar: React.FC = () => {
             Genre
           </label>
           <Select
-            value={filters.selectedGenre}
+            value={visibleFilters.selectedGenre}
             onChange={(value) => setFilters((prev) => ({ ...prev, selectedGenre: value }))}
             style={{ width: '100%' }}
             size="middle"
@@ -127,7 +139,7 @@ export const FilterBar: React.FC = () => {
             Minimum Rating
           </label>
           <Select
-            value={filters.minRating}
+            value={visibleFilters.minRating}
             onChange={(value) => setFilters((prev) => ({ ...prev, minRating: value }))}
             style={{ width: '100%' }}
             size="middle"
@@ -146,7 +158,7 @@ export const FilterBar: React.FC = () => {
             Sort By
           </label>
           <Select
-            value={filters.sortBy}
+            value={visibleFilters.sortBy}
             onChange={(value) => setFilters((prev) => ({ ...prev, sortBy: value }))}
             style={{ width: '100%' }}
             size="middle"
@@ -174,20 +186,20 @@ export const FilterBar: React.FC = () => {
       {/* Stats bar */}
       <div className="filter-bar__stats">
         <span className="filter-bar__summary">
-          Showing <strong>{catalogPageBooks.length}</strong> of {catalogTotal} titles
+          Showing <strong>{visibleBooks.length}</strong> of {visibleTotal} titles
         </span>
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-          {filters.selectedGenre !== 'All' && (
+          {visibleFilters.selectedGenre !== 'All' && (
             <button
               type="button"
               aria-label="Clear genre filter"
               className="filter-bar__chip filter-bar__chip--standard"
               onClick={() => setFilters((p) => ({ ...p, selectedGenre: 'All' }))}
             >
-              {filters.selectedGenre} ×
+              {visibleFilters.selectedGenre} ×
             </button>
           )}
-          {filters.maxPrice < DEFAULT_FILTER_STATE.maxPrice && (
+          {visibleFilters.maxPrice < DEFAULT_FILTER_STATE.maxPrice && (
             <button
               type="button"
               aria-label="Clear maximum price filter"
@@ -196,27 +208,27 @@ export const FilterBar: React.FC = () => {
                 setFilters((p) => ({ ...p, maxPrice: DEFAULT_FILTER_STATE.maxPrice }))
               }
             >
-              Up to Rs. {filters.maxPrice.toLocaleString('en-IN')} ×
+              Up to Rs. {visibleFilters.maxPrice.toLocaleString('en-IN')} ×
             </button>
           )}
-          {filters.minRating > 0 && (
+          {visibleFilters.minRating > 0 && (
             <button
               type="button"
               aria-label="Clear minimum rating filter"
               className="filter-bar__chip filter-bar__chip--standard"
               onClick={() => setFilters((p) => ({ ...p, minRating: 0 }))}
             >
-              {filters.minRating}+ stars ×
+              {visibleFilters.minRating}+ stars ×
             </button>
           )}
-          {filters.searchQuery && (
+          {visibleFilters.searchQuery && (
             <button
               type="button"
               aria-label="Clear search filter"
               className="filter-bar__chip filter-bar__chip--search"
               onClick={clearSearch}
             >
-              “{filters.searchQuery}” ×
+              “{visibleFilters.searchQuery}” ×
             </button>
           )}
         </div>

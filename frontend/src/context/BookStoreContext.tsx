@@ -3,7 +3,6 @@
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import { Address, Book, CartItem, DEFAULT_FILTER_STATE, Order, FilterState, User } from '@/types';
-import { INITIAL_BOOKS } from '@/data/initialBooks';
 import { message } from 'antd';
 import { authService } from '@/services/authService';
 import { bookService } from '@/services/bookService';
@@ -12,14 +11,17 @@ import { orderService } from '@/services/orderService';
 import { userService } from '@/services/userService';
 import { cartService } from '@/services/cartService';
 import { wishlistService } from '@/services/wishlistService';
+import { CATALOG_PAGE_SIZE } from '@/config/catalog';
 import {
   parseCatalogUrlState,
   serializeCatalogUrlState,
+  type CatalogUrlState,
 } from '@/utils/catalogUrlState';
+import { getLocalFallbackPage } from '@/utils/catalogFallback';
 
 export type AuthModalTab = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 
-export const CATALOG_PAGE_SIZE = 12;
+export { CATALOG_PAGE_SIZE } from '@/config/catalog';
 
 const CATALOG_PAGE_CACHE_TTL = 15_000;
 const MAX_CACHED_CATALOG_PAGES = 20;
@@ -29,51 +31,6 @@ function mergeBooks(current: Book[], incoming: Book[]): Book[] {
   for (const book of current) booksById.set(book.id, book);
   for (const book of incoming) booksById.set(book.id, book);
   return Array.from(booksById.values());
-}
-
-function getLocalFallbackPage(filters: FilterState, requestedPage: number): BookListResponse {
-  const search = filters.searchQuery.trim().toLowerCase();
-  let matches = INITIAL_BOOKS.filter((book) => {
-    const matchesSearch =
-      !search ||
-      book.title.toLowerCase().includes(search) ||
-      book.author.toLowerCase().includes(search) ||
-      book.isbn.toLowerCase().includes(search);
-    const matchesGenre =
-      filters.selectedGenre === 'All' || book.genre === filters.selectedGenre;
-    return (
-      matchesSearch &&
-      matchesGenre &&
-      book.price <= filters.maxPrice &&
-      book.rating >= filters.minRating
-    );
-  });
-
-  if (filters.sortBy === 'price-asc') {
-    matches = [...matches].sort((a, b) => a.price - b.price);
-  } else if (filters.sortBy === 'price-desc') {
-    matches = [...matches].sort((a, b) => b.price - a.price);
-  } else if (filters.sortBy === 'rating-desc') {
-    matches = [...matches].sort((a, b) => b.rating - a.rating);
-  } else if (filters.sortBy === 'newest') {
-    matches = [...matches].sort((a, b) => b.publishedYear - a.publishedYear);
-  }
-
-  const total = matches.length;
-  const totalPages = Math.max(1, Math.ceil(total / CATALOG_PAGE_SIZE));
-  const page = Math.min(Math.max(1, requestedPage), totalPages);
-  const books = matches.slice((page - 1) * CATALOG_PAGE_SIZE, page * CATALOG_PAGE_SIZE);
-
-  return {
-    books,
-    count: books.length,
-    total,
-    page,
-    limit: CATALOG_PAGE_SIZE,
-    totalPages,
-    fallback: true,
-    error: 'The catalog API is unavailable. Showing built-in sample books.',
-  };
 }
 
 function writeCatalogBrowserUrl(
@@ -99,6 +56,7 @@ interface BookStoreContextType {
   // Books Catalog & Indexing
   books: Book[];
   isbnMap: Map<string, Book>;
+  cacheBook: (book: Book) => void;
   ensureBookLoaded: (bookId: string) => Promise<Book | null>;
   ensureBooksLoaded: (bookIds: string[]) => Promise<void>;
   addBook: (newBook: Omit<Book, 'id'>) => Promise<void>;
@@ -147,6 +105,10 @@ interface BookStoreContextType {
   catalogPageSize: number;
   setCatalogPage: React.Dispatch<React.SetStateAction<number>>;
   catalogTotalPages: number;
+  initializeCatalogFromServer: (
+    state: CatalogUrlState,
+    response: BookListResponse
+  ) => void;
 
   // Navigation & Drawers
   isCartOpen: boolean;
@@ -298,6 +260,10 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setBooks(merged);
   }, []);
 
+  const cacheBook = useCallback((book: Book) => {
+    cacheBooks([book]);
+  }, [cacheBooks]);
+
   const ensureBookLoaded = useCallback((bookId: string): Promise<Book | null> => {
     const cached = booksRef.current.find((book) => book.id === bookId);
     if (cached) return Promise.resolve(cached);
@@ -410,6 +376,83 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
   const catalogQueryKey = JSON.stringify(catalogQuery);
 
+  const initializeCatalogFromServer = useCallback(
+    (state: CatalogUrlState, response: BookListResponse) => {
+      if (!Array.isArray(response.books)) {
+        throw new Error('The server catalog response did not contain a books array.');
+      }
+
+      const pageBooks = response.books;
+      const total =
+        typeof response.total === 'number' &&
+        Number.isFinite(response.total) &&
+        response.total >= 0
+          ? response.total
+          : pageBooks.length;
+      const responseTotalPages =
+        typeof response.totalPages === 'number' &&
+        Number.isFinite(response.totalPages) &&
+        response.totalPages > 0
+          ? Math.floor(response.totalPages)
+          : Math.ceil(total / CATALOG_PAGE_SIZE);
+      const totalPages = Math.max(1, responseTotalPages);
+      const responsePage =
+        typeof response.page === 'number' && Number.isFinite(response.page)
+          ? Math.floor(response.page)
+          : state.page;
+      const page = Math.min(Math.max(1, responsePage), totalPages);
+      const query = {
+        search: state.filters.searchQuery.trim(),
+        genre: state.filters.selectedGenre,
+        maxPrice: state.filters.maxPrice,
+        minRating: state.filters.minRating,
+        sort: state.filters.sortBy,
+        page: state.page,
+        limit: CATALOG_PAGE_SIZE,
+      };
+      const responseKeys = new Set([
+        JSON.stringify(query),
+        JSON.stringify({ ...query, page }),
+      ]);
+
+      activeCatalogRequest.current?.abort();
+      catalogRequestSequence.current += 1;
+      filtersRef.current = state.filters;
+      catalogPageRef.current = page;
+      catalogTotalPagesRef.current = totalPages;
+      setFilterState(state.filters);
+      setCatalogPageState(page);
+      setCatalogPageBooks(pageBooks);
+      setCatalogTotal(total);
+      setCatalogTotalPages(totalPages);
+      setCatalogLoading(false);
+      setCatalogError(
+        response.fallback
+          ? response.error || 'The catalog is using fallback data.'
+          : null
+      );
+      catalogUsesFallback.current = Boolean(response.fallback);
+      hasCatalogResult.current = true;
+      cacheBooks(pageBooks);
+
+      responseKeys.forEach((key) => {
+        if (catalogPageCache.current.size >= MAX_CACHED_CATALOG_PAGES) {
+          const oldestKey = catalogPageCache.current.keys().next().value;
+          if (oldestKey) catalogPageCache.current.delete(oldestKey);
+        }
+        catalogPageCache.current.set(key, {
+          response,
+          cachedAt: Date.now(),
+        });
+      });
+
+      if (page !== state.page) {
+        writeCatalogBrowserUrl(state.filters, page, 'replace');
+      }
+    },
+    [cacheBooks]
+  );
+
   const applyCatalogPage = useCallback((response: BookListResponse, fallback = false) => {
     if (!Array.isArray(response.books)) {
       throw new Error('The catalog response did not contain a books array.');
@@ -474,8 +517,13 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const cached = catalogPageCache.current.get(catalogQueryKey);
 
     if (cached && Date.now() - cached.cachedAt < CATALOG_PAGE_CACHE_TTL) {
-      applyCatalogPage(cached.response);
-      setCatalogError(null);
+      const isFallback = Boolean(cached.response.fallback);
+      applyCatalogPage(cached.response, isFallback);
+      setCatalogError(
+        isFallback
+          ? cached.response.error || 'The catalog is using fallback data.'
+          : null
+      );
       setCatalogLoading(false);
       return () => {
         controller.abort();
@@ -1153,7 +1201,9 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         catalogPageSize: CATALOG_PAGE_SIZE,
         setCatalogPage,
         catalogTotalPages,
+        initializeCatalogFromServer,
         isbnMap,
+        cacheBook,
         ensureBookLoaded,
         ensureBooksLoaded,
         addBook,
