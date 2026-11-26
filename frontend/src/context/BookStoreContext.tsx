@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useMemo, useEffect, useCallback } from 'react';
-import { Address, Book, CartItem, Order, FilterState, User } from '@/types';
+import { Address, Book, CartItem, DEFAULT_FILTER_STATE, Order, FilterState, User } from '@/types';
 import { INITIAL_BOOKS } from '@/data/initialBooks';
 import { message } from 'antd';
 import { authService } from '@/services/authService';
@@ -125,12 +125,7 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [activeView, setActiveView] = useState<'store' | 'public-archive' | 'admin'>('store');
 
   // 7. Search & Filters State
-  const [filters, setFilters] = useState<FilterState>({
-    searchQuery: '',
-    selectedGenre: 'All',
-    maxPrice: 5000,
-    sortBy: 'none',
-  });
+  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTER_STATE);
 
   // 8. Auth State
   const [authReady, setAuthReady] = useState(false);
@@ -142,6 +137,8 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   // Load persisted client state and database catalog
   useEffect(() => {
+    const catalogController = new AbortController();
+
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem('bookhaven_auth_user');
@@ -168,9 +165,11 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setCatalogLoading(true);
       try {
         const [booksResult, ordersResult] = await Promise.all([
-          bookService.list(),
-          orderService.list(),
+          bookService.list({}, catalogController.signal),
+          orderService.list(catalogController.signal),
         ]);
+        if (catalogController.signal.aborted) return;
+
         const booksData = booksResult.data;
         const ordersData = ordersResult.data;
         if (Array.isArray(booksData.books) && booksData.books.length) {
@@ -182,14 +181,20 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           setOrders(ordersData.orders);
         }
       } catch {
-        setBooks(INITIAL_BOOKS);
+        if (!catalogController.signal.aborted) {
+          setBooks(INITIAL_BOOKS);
+        }
       } finally {
-        setCatalogLoading(false);
+        if (!catalogController.signal.aborted) {
+          setCatalogLoading(false);
+        }
       }
     };
 
     void loadAuthenticatedUser();
     void loadCatalog();
+
+    return () => catalogController.abort();
   }, []);
 
   // Load only the signed-in user's cart/wishlist. Signed-out visitors see an empty cart.
@@ -526,7 +531,7 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch {
       message.error('Network error while updating order.');
     }
-  };
+  };  
 
   // Filter & Search Logic
   const filteredBooks = useMemo(() => {
@@ -537,8 +542,9 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const matchesGenre =
         filters.selectedGenre === 'All' || book.genre === filters.selectedGenre;
       const matchesPrice = book.price <= filters.maxPrice;
+      const matchesRating = book.rating >= filters.minRating;
 
-      return matchesSearch && matchesGenre && matchesPrice;
+      return matchesSearch && matchesGenre && matchesPrice && matchesRating;
     });
 
     if (filters.sortBy === 'price-asc') {

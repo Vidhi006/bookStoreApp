@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
@@ -32,6 +32,15 @@ export const StoreHeader: React.FC = () => {
   } = useBookStore();
   const { mode, setMode } = useTheme();
   const [query, setQuery] = useState(filters.searchQuery);
+  const searchDebounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    setQuery(filters.searchQuery);
+    if (searchDebounceTimer.current !== null) {
+      clearTimeout(searchDebounceTimer.current);
+      searchDebounceTimer.current = null;
+    }
+  }, [filters.searchQuery]);
 
   const themeItems: MenuProps['items'] = [
     { key: 'system', icon: <DesktopOutlined />, label: 'Use system setting' },
@@ -45,11 +54,42 @@ export const StoreHeader: React.FC = () => {
     }
   };
 
-  const submitSearch = (event: React.FormEvent) => {
-    event.preventDefault();
-    setFilters((prev) => ({ ...prev, searchQuery: query }));
+  const applySearch = (searchQuery: string) => {
+    setFilters((prev) => ({ ...prev, searchQuery }));
     if (window.location.pathname !== '/') router.push('/');
   };
+
+  const handleSearchChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const nextQuery = event.target.value;
+    setQuery(nextQuery);
+
+    if (searchDebounceTimer.current !== null) {
+      clearTimeout(searchDebounceTimer.current);
+    }
+
+    searchDebounceTimer.current = setTimeout(() => {
+      searchDebounceTimer.current = null;
+      applySearch(nextQuery);
+    }, 300);
+  };
+
+  const submitSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (searchDebounceTimer.current !== null) {
+      clearTimeout(searchDebounceTimer.current);
+      searchDebounceTimer.current = null;
+    }
+    applySearch(query);
+  };
+
+  useEffect(
+    () => () => {
+      if (searchDebounceTimer.current !== null) {
+        clearTimeout(searchDebounceTimer.current);
+      }
+    },
+    []
+  );
 
   const menuItems = user
     ? [
@@ -105,7 +145,7 @@ export const StoreHeader: React.FC = () => {
           <SearchOutlined />
           <input
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={handleSearchChange}
             placeholder="Search ..."
             aria-label="Search books"
           />

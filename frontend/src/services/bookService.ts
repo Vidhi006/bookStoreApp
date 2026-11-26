@@ -17,8 +17,11 @@ export interface BookResponse {
 
 export const bookService = {
   /** Catalogue query (`GET /api/books`). No params returns the full list. */
-  list: (params: BookListQuery = {}): Promise<ApiResult<BookListResponse>> =>
-    apiRequest<BookListResponse>(bookEndpoints.list(params)),
+  list: (
+    params: BookListQuery = {},
+    signal?: AbortSignal
+  ): Promise<ApiResult<BookListResponse>> =>
+    apiRequest<BookListResponse>(bookEndpoints.list(params), { signal }),
 
   /** Add a title to the inventory (`POST /api/books`). */
   create: (book: Omit<Book, 'id'>): Promise<ApiResult<BookResponse>> =>

@@ -27,8 +27,8 @@ export interface CreateOrderPayload {
 
 export const orderService = {
   /** Order queue (`GET /api/orders`). */
-  list: (): Promise<ApiResult<OrderListResponse>> =>
-    apiRequest<OrderListResponse>(orderEndpoints.base),
+  list: (signal?: AbortSignal): Promise<ApiResult<OrderListResponse>> =>
+    apiRequest<OrderListResponse>(orderEndpoints.base, { signal }),
 
   /** Place an order and reserve stock (`POST /api/orders`). */
   create: (payload: CreateOrderPayload): Promise<ApiResult<OrderResponse>> =>

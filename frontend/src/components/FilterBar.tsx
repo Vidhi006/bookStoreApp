@@ -5,24 +5,22 @@ import { Input, Select, Slider } from 'antd';
 import { SearchOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
 import { GENRE_LIST } from '@/data/initialBooks';
+import { DEFAULT_FILTER_STATE } from '@/types';
 
 export const FilterBar: React.FC = () => {
   const { filters, setFilters, filteredBooks, books } = useBookStore();
 
   const handleReset = () => {
-    setFilters({ searchQuery: '', selectedGenre: 'All', maxPrice: 40, sortBy: 'none' });
+    setFilters(DEFAULT_FILTER_STATE);
   };
 
   return (
-    <div style={{
-      background: '#FFFFFF', borderRadius: '10px', border: '1px solid #EDEAE3',
-      padding: '20px 24px', marginBottom: '24px',
-    }}>
+    <div className="filter-bar">
       {/* Filters row */}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         {/* Search */}
         <div style={{ flex: '2 1 220px' }}>
-          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#57534E', marginBottom: '6px', letterSpacing: '0.02em' }}>
+          <label className="filter-bar__label">
             Search
           </label>
           <Input
@@ -31,13 +29,13 @@ export const FilterBar: React.FC = () => {
             allowClear
             value={filters.searchQuery}
             onChange={(e) => setFilters((prev) => ({ ...prev, searchQuery: e.target.value }))}
-            style={{ borderRadius: '6px', borderColor: '#EDEAE3', height: '40px' }}
+            style={{ borderRadius: '6px', height: '40px' }}
           />
         </div>
 
         {/* Genre */}
         <div style={{ flex: '1 1 160px' }}>
-          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#57534E', marginBottom: '6px', letterSpacing: '0.02em' }}>
+          <label className="filter-bar__label">
             Genre
           </label>
           <Select
@@ -51,26 +49,47 @@ export const FilterBar: React.FC = () => {
 
         {/* Price */}
         <div style={{ flex: '1 1 160px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-            <label style={{ fontSize: '12px', fontWeight: 600, color: '#57534E', letterSpacing: '0.02em' }}>
+          <div className="filter-bar__price-heading">
+            <label className="filter-bar__label">
               Max Price
             </label>
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#3D5A3E' }}>
-              ${filters.maxPrice.toFixed(0)}
+            <span className="filter-bar__price-value">
+              Rs. {filters.maxPrice.toLocaleString('en-IN')}
             </span>
           </div>
           <Slider
-            min={5} max={40} step={1}
+            min={0} max={DEFAULT_FILTER_STATE.maxPrice} step={100}
             value={filters.maxPrice}
             onChange={(val) => setFilters((prev) => ({ ...prev, maxPrice: val }))}
-            tooltip={{ formatter: (val) => `$${val}` }}
+            tooltip={{
+              formatter: (val) => (val == null ? '' : `Rs. ${val.toLocaleString('en-IN')}`),
+            }}
             style={{ margin: '8px 0 0' }}
+          />
+        </div>
+
+        {/* Minimum rating */}
+        <div style={{ flex: '1 1 150px' }}>
+          <label className="filter-bar__label">
+            Minimum Rating
+          </label>
+          <Select
+            value={filters.minRating}
+            onChange={(value) => setFilters((prev) => ({ ...prev, minRating: value }))}
+            style={{ width: '100%' }}
+            size="middle"
+            options={[
+              { value: 0, label: 'Any rating' },
+              { value: 3, label: '3+ stars' },
+              { value: 4, label: '4+ stars' },
+              { value: 5, label: '5 stars' },
+            ]}
           />
         </div>
 
         {/* Sort */}
         <div style={{ flex: '1 1 150px' }}>
-          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#57534E', marginBottom: '6px', letterSpacing: '0.02em' }}>
+          <label className="filter-bar__label">
             Sort By
           </label>
           <Select
@@ -83,6 +102,7 @@ export const FilterBar: React.FC = () => {
               { value: 'price-asc', label: 'Price: Low → High' },
               { value: 'price-desc', label: 'Price: High → Low' },
               { value: 'rating-desc', label: 'Top Rated' },
+              { value: 'newest', label: 'Newest Arrivals' },
             ]}
           />
         </div>
@@ -91,50 +111,60 @@ export const FilterBar: React.FC = () => {
         <div style={{ flex: '0 0 auto', paddingTop: '22px' }}>
           <button
             onClick={handleReset}
-            style={{
-              background: 'none', border: '1px solid #EDEAE3', borderRadius: '6px',
-              padding: '8px 14px', cursor: 'pointer', display: 'flex', alignItems: 'center',
-              gap: '6px', fontSize: '13px', fontWeight: 500, color: '#78716C',
-              height: '40px',
-            }}
+            className="filter-bar__reset"
           >
-            <ReloadOutlined style={{ fontSize: '12px' }} /> Reset
+            <ReloadOutlined style={{ fontSize: '12px' }} /> Reset All
           </button>
         </div>
       </div>
 
       {/* Stats bar */}
-      <div style={{
-        marginTop: '16px', paddingTop: '14px', borderTop: '1px solid #F5F3EE',
-        display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px',
-      }}>
-        <span style={{ fontSize: '13px', color: '#A8A29E' }}>
-          Showing <strong style={{ color: '#1C1917' }}>{filteredBooks.length}</strong> of {books.length} titles
+      <div className="filter-bar__stats">
+        <span className="filter-bar__summary">
+          Showing <strong>{filteredBooks.length}</strong> of {books.length} titles
         </span>
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {filters.selectedGenre !== 'All' && (
-            <span
-              style={{
-                fontSize: '12px', fontWeight: 500, color: '#3D5A3E',
-                background: '#EBF2EB', borderRadius: '4px', padding: '2px 10px',
-                cursor: 'pointer',
-              }}
+            <button
+              type="button"
+              aria-label="Clear genre filter"
+              className="filter-bar__chip filter-bar__chip--standard"
               onClick={() => setFilters((p) => ({ ...p, selectedGenre: 'All' }))}
             >
               {filters.selectedGenre} ×
-            </span>
+            </button>
+          )}
+          {filters.maxPrice < DEFAULT_FILTER_STATE.maxPrice && (
+            <button
+              type="button"
+              aria-label="Clear maximum price filter"
+              className="filter-bar__chip filter-bar__chip--standard"
+              onClick={() =>
+                setFilters((p) => ({ ...p, maxPrice: DEFAULT_FILTER_STATE.maxPrice }))
+              }
+            >
+              Up to Rs. {filters.maxPrice.toLocaleString('en-IN')} ×
+            </button>
+          )}
+          {filters.minRating > 0 && (
+            <button
+              type="button"
+              aria-label="Clear minimum rating filter"
+              className="filter-bar__chip filter-bar__chip--standard"
+              onClick={() => setFilters((p) => ({ ...p, minRating: 0 }))}
+            >
+              {filters.minRating}+ stars ×
+            </button>
           )}
           {filters.searchQuery && (
-            <span
-              style={{
-                fontSize: '12px', fontWeight: 500, color: '#7B5E3A',
-                background: '#FDF0E4', borderRadius: '4px', padding: '2px 10px',
-                cursor: 'pointer',
-              }}
+            <button
+              type="button"
+              aria-label="Clear search filter"
+              className="filter-bar__chip filter-bar__chip--search"
               onClick={() => setFilters((p) => ({ ...p, searchQuery: '' }))}
             >
               “{filters.searchQuery}” ×
-            </span>
+            </button>
           )}
         </div>
       </div>

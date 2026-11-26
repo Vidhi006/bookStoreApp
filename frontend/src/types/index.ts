@@ -57,8 +57,17 @@ export interface FilterState {
   searchQuery: string;
   selectedGenre: string;
   maxPrice: number;
+  minRating: number;
   sortBy: 'none' | 'price-asc' | 'price-desc' | 'rating-desc' | 'newest';
 }
+
+export const DEFAULT_FILTER_STATE: FilterState = {
+  searchQuery: '',
+  selectedGenre: 'All',
+  maxPrice: 5000,
+  minRating: 0,
+  sortBy: 'none',
+};
 
 export interface Address {
   id: string;

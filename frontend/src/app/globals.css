@@ -859,6 +859,129 @@ img {
   white-space: pre-line;
 }
 
+.filter-bar {
+  margin-bottom: 24px;
+  padding: 20px 24px;
+  border: 1px solid #edeae3;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.filter-bar__label {
+  display: block;
+  margin-bottom: 6px;
+  color: #57534e;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.filter-bar__price-heading {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.filter-bar__price-heading .filter-bar__label {
+  margin-bottom: 0;
+}
+
+.filter-bar__price-value {
+  color: #3d5a3e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.filter-bar__reset {
+  display: flex;
+  height: 40px;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 1px solid #edeae3;
+  border-radius: 6px;
+  background: none;
+  color: #78716c;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.filter-bar__stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid #f5f3ee;
+}
+
+.filter-bar__summary {
+  color: #a8a29e;
+  font-size: 13px;
+}
+
+.filter-bar__summary strong {
+  color: #1c1917;
+}
+
+.filter-bar__chip {
+  padding: 2px 10px;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.filter-bar__chip--standard {
+  background: #ebf2eb;
+  color: #3d5a3e;
+}
+
+.filter-bar__chip--search {
+  background: #fdf0e4;
+  color: #7b5e3a;
+}
+
+html[data-theme='dark'] .filter-bar {
+  border-color: var(--border);
+  background: var(--surface);
+}
+
+html[data-theme='dark'] .filter-bar__label {
+  color: var(--ink-soft);
+}
+
+html[data-theme='dark'] .filter-bar__price-value {
+  color: #a3d4a3;
+}
+
+html[data-theme='dark'] .filter-bar__reset {
+  border-color: var(--border);
+  color: var(--grey-text);
+}
+
+html[data-theme='dark'] .filter-bar__stats {
+  border-top-color: var(--border);
+}
+
+html[data-theme='dark'] .filter-bar__summary strong {
+  color: var(--ink);
+}
+
+html[data-theme='dark'] .filter-bar__chip--standard {
+  background: #263626;
+  color: #c1e0c1;
+}
+
+html[data-theme='dark'] .filter-bar__chip--search {
+  background: #3a2b1f;
+  color: #f1c99f;
+}
+
 .product-buy {
   grid-column: 2;
   grid-row: 2;

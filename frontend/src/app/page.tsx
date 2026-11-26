@@ -5,17 +5,24 @@ import { Spin } from 'antd';
 import { useBookStore } from '@/context/BookStoreContext';
 import { StoreShell } from '@/components/site/StoreShell';
 import { SiteBookCard } from '@/components/site/SiteBookCard';
+import { FilterBar } from '@/components/FilterBar';
 
 const PAGE_SIZE = 12;
 const PAGE_WINDOW = 4;
 
 export default function HomePage() {
-  const { filteredBooks, catalogLoading, filters, setFilters } = useBookStore();
+  const { filteredBooks, catalogLoading, filters } = useBookStore();
   const [page, setPage] = useState(1);
 
   useEffect(() => {
     setPage(1);
-  }, [filters.searchQuery, filters.sortBy, filters.selectedGenre]);
+  }, [
+    filters.searchQuery,
+    filters.sortBy,
+    filters.selectedGenre,
+    filters.maxPrice,
+    filters.minRating,
+  ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBooks.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -37,26 +44,9 @@ export default function HomePage() {
             <h1 className="home-toolbar__title">Books</h1>
             <span className="home-toolbar__count">({filteredBooks.length} Items)</span>
           </div>
-          <div className="home-toolbar__right">
-            <span>Sort by</span>
-            <select
-              className="sort-select"
-              value={filters.sortBy}
-              onChange={(event) =>
-                setFilters((prev) => ({
-                  ...prev,
-                  sortBy: event.target.value as typeof prev.sortBy,
-                }))
-              }
-              aria-label="Sort books"
-            >
-              <option value="none">relevance</option>
-              <option value="price-asc">Price : Low to High</option>
-              <option value="price-desc">Price : High to Low</option>
-              <option value="newest">Newest Arrivals</option>
-            </select>
-          </div>
         </div>
+
+        <FilterBar />
 
         {catalogLoading ? (
           <div style={{ display: 'flex', justifyContent: 'center', padding: '90px 0' }}>

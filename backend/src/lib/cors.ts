@@ -26,7 +26,7 @@ export function applyCorsHeaders(response: NextResponse, request: NextRequest): 
     'Access-Control-Allow-Methods',
     'GET,POST,PUT,PATCH,DELETE,OPTIONS'
   );
-  response.headers.set(
+  response.headers.set( 
     'Access-Control-Allow-Headers',
     'Content-Type, Authorization, X-Requested-With'
   );
