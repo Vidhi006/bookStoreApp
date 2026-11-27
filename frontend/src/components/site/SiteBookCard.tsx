@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { HeartFilled, HeartOutlined, StarFilled } from '@ant-design/icons';
 import { Book } from '@/types';
 import { useBookStore } from '@/context/BookStoreContext';
+import { BookCover } from '@/components/BookCover';
 
 export const formatPrice = (value: number) =>
   `Rs. ${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
@@ -25,8 +26,7 @@ const SiteBookCardComponent: React.FC<{ book: Book }> = ({ book }) => {
         tabIndex={0}
         onKeyDown={(event) => event.key === 'Enter' && openBook()}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={book.coverImage} alt={book.title} loading="lazy" />
+        <BookCover coverImage={book.coverImage} isbn={book.isbn} alt={book.title} />
         <button
           type="button"
           className={`book-card__wish ${isInWishlist(book.id) ? 'is-active' : ''}`}

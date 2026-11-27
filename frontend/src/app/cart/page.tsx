@@ -14,6 +14,7 @@ import { useBookStore } from '@/context/BookStoreContext';
 import { StoreShell } from '@/components/site/StoreShell';
 import { formatPrice } from '@/components/site/SiteBookCard';
 import { Address } from '@/types';
+import { BookCover } from '@/components/BookCover';
 
 const emptyAddress: Address = {
   id: '',
@@ -145,8 +146,7 @@ export default function CartPage() {
                 {cart.map(({ book, quantity }) => (
                   <div className="cart-item" key={book.id}>
                     <Link href={`/books/${book.id}`} className="cart-item__thumb">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={book.coverImage} alt={book.title} />
+                      <BookCover coverImage={book.coverImage} isbn={book.isbn} alt={book.title} />
                     </Link>
                     <div>
                       <Link href={`/books/${book.id}`} className="cart-item__title">

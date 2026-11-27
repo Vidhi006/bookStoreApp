@@ -8,6 +8,7 @@ import { DeleteOutlined } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
 import { StoreShell } from '@/components/site/StoreShell';
 import { formatPrice } from '@/components/site/SiteBookCard';
+import { BookCover } from '@/components/BookCover';
 
 export default function WishlistPage() {
   const { user, authReady, wishlist, books, toggleWishlist, ensureBooksLoaded } = useBookStore();
@@ -122,8 +123,7 @@ export default function WishlistPage() {
             items.map((book) => (
               <article className="wishlist-item" key={book.id}>
                 <Link href={`/books/${book.id}`} className="wishlist-item__thumb">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={book.coverImage} alt={book.title} />
+                  <BookCover coverImage={book.coverImage} isbn={book.isbn} alt={book.title} />
                 </Link>
                 <div className="wishlist-item__details">
                   <Link href={`/books/${book.id}`} className="wishlist-item__title">

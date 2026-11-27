@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Spin, message } from 'antd';
 import { HeartFilled, HeartOutlined, StarFilled } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
+import { BookCover } from '@/components/BookCover';
 import { StoreShell } from '@/components/site/StoreShell';
 import { formatPrice } from '@/components/site/SiteBookCard';
 import type { Book } from '@/types';
@@ -160,8 +161,7 @@ export function BookDetailClient({
         <div className="product-layout">
           <div className="product-gallery">
             <div className="product-gallery__main">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={book.coverImage} alt={book.title} />
+              <BookCover coverImage={book.coverImage} isbn={book.isbn} alt={book.title} />
             </div>
             <div className="product-gallery__thumbs">
               <button
@@ -169,8 +169,7 @@ export function BookDetailClient({
                 className="product-gallery__thumb is-active"
                 aria-label="View book cover"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={book.coverImage} alt="" />
+                <BookCover coverImage={book.coverImage} isbn={book.isbn} alt="" />
               </button>
             </div>
 

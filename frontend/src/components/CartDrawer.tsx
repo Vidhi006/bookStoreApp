@@ -21,6 +21,7 @@ import {
   CheckCircleOutlined,
 } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
+import { BookCover } from '@/components/BookCover';
 
 const { Title, Text } = Typography;
 
@@ -179,15 +180,11 @@ export const CartDrawer: React.FC = () => {
                       border: '1px solid #EDEAE3',
                     }}
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={item.book.coverImage}
+                    <BookCover
+                      coverImage={item.book.coverImage}
+                      isbn={item.book.isbn}
                       alt={item.book.title}
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80';
-                      }}
                     />
                   </div>
                 }

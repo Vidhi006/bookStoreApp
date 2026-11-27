@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useBookStore } from '@/context/BookStoreContext';
 import { StoreShell } from '@/components/site/StoreShell';
 import { formatPrice } from '@/components/site/SiteBookCard';
+import { BookCover } from '@/components/BookCover';
 
 export default function OrdersPage() {
   const router = useRouter();
@@ -50,8 +51,11 @@ export default function OrdersPage() {
                 <article className="order-card" key={order.id}>
                   <div className="order-card__thumb">
                     {first ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={first.book.coverImage} alt={first.book.title} />
+                      <BookCover
+                        coverImage={first.book.coverImage}
+                        isbn={first.book.isbn}
+                        alt={first.book.title}
+                      />
                     ) : null}
                   </div>
                   <div className="order-card__details">

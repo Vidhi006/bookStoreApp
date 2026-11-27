@@ -10,6 +10,7 @@ import {
 } from '@ant-design/icons';
 import { Book } from '@/types';
 import { useBookStore } from '@/context/BookStoreContext';
+import { BookCover } from '@/components/BookCover';
 
 interface BookCardProps {
   book: Book;
@@ -46,18 +47,13 @@ export const BookCard: React.FC<BookCardProps> = ({ book }) => {
         }}
         onClick={() => setSelectedBook(book)}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
+        <BookCover
           alt={book.title}
-          src={book.coverImage}
+          coverImage={book.coverImage}
+          isbn={book.isbn}
           style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.4s ease' }}
-          loading="lazy"
-          onError={(e) => {
-            (e.target as HTMLImageElement).src =
-              'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80';
-          }}
-          onMouseEnter={e => { (e.target as HTMLImageElement).style.transform = 'scale(1.04)'; }}
-          onMouseLeave={e => { (e.target as HTMLImageElement).style.transform = 'scale(1)'; }}
+          onMouseEnter={(event) => { event.currentTarget.style.transform = 'scale(1.04)'; }}
+          onMouseLeave={(event) => { event.currentTarget.style.transform = 'scale(1)'; }}
         />
 
         {/* Genre badge */}

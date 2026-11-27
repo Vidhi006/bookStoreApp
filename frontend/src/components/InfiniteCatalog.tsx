@@ -3,7 +3,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Input, Select, Spin } from 'antd';
 import {
-  BookOutlined,
   GlobalOutlined,
   ReloadOutlined,
   SearchOutlined,
@@ -12,6 +11,7 @@ import {
 import { CatalogCard, CatalogSource, GutendexBook, GutendexResponse } from '@/types';
 import { useBookStore } from '@/context/BookStoreContext';
 import { catalogService } from '@/services/catalogService';
+import { BookCover } from '@/components/BookCover';
 
 const FALLBACK_COVER =
   'https://images.unsplash.com/photo-1544716278-ca5e3f4abd8c?auto=format&fit=crop&w=400&q=80';
@@ -287,22 +287,13 @@ export const InfiniteCatalog: React.FC<InfiniteCatalogProps> = ({
             style={{ border: '1px solid #EDEAE3', padding: 0, borderRadius: 10, background: '#fff', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
           >
             <div style={{ height: 210, background: '#F5F3EE', display: 'grid', placeItems: 'center', overflow: 'hidden' }}>
-              {book.coverUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={book.coverUrl}
-                  alt={`Cover of ${book.title}`}
-                  loading="lazy"
-                  width={150}
-                  height={210}
-                  style={{ objectFit: 'cover', width: '100%', height: '100%' }}
-                />
-              ) : (
-                <div style={{ height: 210, display: 'grid', placeItems: 'center', color: '#A8A29E' }}>
-                  <BookOutlined style={{ fontSize: 28 }} />
-                  <div>No cover available</div>
-                </div>
-              )}
+              <BookCover
+                coverImage={book.coverUrl}
+                alt={`Cover of ${book.title}`}
+                width={150}
+                height={210}
+                style={{ objectFit: 'cover', width: '100%', height: '100%' }}
+              />
             </div>
             <div style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8, flex: 1 }}>
               <h2 style={{ fontSize: 16, margin: 0, color: '#1C1917', lineHeight: 1.35 }}>{book.title}</h2>
