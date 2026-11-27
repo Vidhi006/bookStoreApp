@@ -9,7 +9,7 @@ import { useBookStore } from '@/context/BookStoreContext';
 export const formatPrice = (value: number) =>
   `Rs. ${Number(value).toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
-export const SiteBookCard: React.FC<{ book: Book }> = ({ book }) => {
+const SiteBookCardComponent: React.FC<{ book: Book }> = ({ book }) => {
   const router = useRouter();
   const { toggleWishlist, isInWishlist } = useBookStore();
   const outOfStock = book.stock <= 0;
@@ -71,3 +71,5 @@ export const SiteBookCard: React.FC<{ book: Book }> = ({ book }) => {
     </article>
   );
 };
+
+export const SiteBookCard = React.memo(SiteBookCardComponent);

@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Profiler, useEffect, useRef, useState } from 'react';
 import { Input, Select, Slider } from 'antd';
 import { SearchOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useBookStore } from '@/context/BookStoreContext';
 import { GENRE_LIST } from '@/data/initialBooks';
 import { DEFAULT_FILTER_STATE } from '@/types';
 import type { FilterState, Book } from '@/types';
+import { homepageProfilerCallback } from '@/utils/devDebug';
 
 interface FilterBarProps {
   initialView?: {
@@ -16,7 +17,7 @@ interface FilterBarProps {
   };
 }
 
-export const FilterBar: React.FC<FilterBarProps> = ({ initialView }) => {
+const FilterBarInner: React.FC<FilterBarProps> = ({ initialView }) => {
   const { filters, setFilters, catalogPageBooks, catalogTotal } = useBookStore();
   const visibleFilters = initialView?.filters ?? filters;
   const visibleBooks = initialView?.books ?? catalogPageBooks;
@@ -75,7 +76,8 @@ export const FilterBar: React.FC<FilterBarProps> = ({ initialView }) => {
   };
 
   return (
-    <div className="filter-bar">
+    <Profiler id="FilterBar" onRender={homepageProfilerCallback}>
+      <div className="filter-bar">
       {/* Filters row */}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
         {/* Search */}
@@ -233,6 +235,9 @@ export const FilterBar: React.FC<FilterBarProps> = ({ initialView }) => {
           )}
         </div>
       </div>
-    </div>
+      </div>
+    </Profiler>
   );
 };
+
+export const FilterBar = React.memo(FilterBarInner);

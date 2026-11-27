@@ -12,12 +12,17 @@ import { userService } from '@/services/userService';
 import { cartService } from '@/services/cartService';
 import { wishlistService } from '@/services/wishlistService';
 import { CATALOG_PAGE_SIZE } from '@/config/catalog';
+import { bookEndpoints } from '@/config/apiEndpoints';
 import {
   parseCatalogUrlState,
   serializeCatalogUrlState,
   type CatalogUrlState,
 } from '@/utils/catalogUrlState';
 import { getLocalFallbackPage } from '@/utils/catalogFallback';
+import {
+  logCatalogueRequest,
+  type CatalogueRequestOutcome,
+} from '@/utils/devDebug';
 
 export type AuthModalTab = 'login' | 'signup' | 'verify' | 'forgot' | 'reset';
 
@@ -536,11 +541,25 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setCatalogError(null);
 
     const loadPage = async () => {
+      const startedAt = performance.now();
+      const requestUrl = bookEndpoints.list(catalogQuery);
+      let status: number | null = null;
+      let outcome: CatalogueRequestOutcome = 'failed';
+
       try {
         const result = await bookService.list(catalogQuery, controller.signal);
-        if (controller.signal.aborted || requestId !== catalogRequestSequence.current) return;
+        status = result.status;
+        if (controller.signal.aborted) {
+          outcome = 'cancelled';
+          return;
+        }
+        if (requestId !== catalogRequestSequence.current) {
+          outcome = 'superseded';
+          return;
+        }
 
         if (result.data.fallback && Array.isArray(result.data.books)) {
+          outcome = 'fallback';
           applyCatalogPage(result.data, true);
           setCatalogError(result.data.error || 'The catalog is using fallback data.');
           return;
@@ -548,6 +567,7 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!result.ok) {
           throw new Error(result.data.error || `Catalog request failed (${result.status}).`);
         }
+        outcome = 'success';
         applyCatalogPage(result.data);
 
         const responsePage =
@@ -573,7 +593,15 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           });
         });
       } catch (error) {
-        if (controller.signal.aborted || requestId !== catalogRequestSequence.current) return;
+        if (controller.signal.aborted) {
+          outcome = 'cancelled';
+          return;
+        }
+        if (requestId !== catalogRequestSequence.current) {
+          outcome = 'superseded';
+          return;
+        }
+        outcome = 'failed';
 
         const messageText =
           error instanceof Error ? error.message : 'Could not load the book catalog.';
@@ -585,6 +613,7 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           setCatalogError(messageText);
         }
       } finally {
+        logCatalogueRequest(requestId, requestUrl, startedAt, status, outcome);
         if (!controller.signal.aborted && requestId === catalogRequestSequence.current) {
           setCatalogLoading(false);
         }
@@ -732,6 +761,7 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, [books, isbnMap, cart]);
 
+  /* eslint-disable react-hooks/exhaustive-deps */
   const persistProfile = async (updates: {
     name?: string;
     mobile?: string;
@@ -1188,76 +1218,144 @@ export const BookStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setActiveView('admin');
   }, [user]);
 
+  // Action identities are allowed to invalidate the provider value because
+  // the shared provider owns stateful cart, auth and catalogue operations.
+  const providerValue = useMemo<BookStoreContextType>(() => ({
+    books,
+    catalogLoading,
+    catalogError,
+    retryCatalog,
+    catalogPageBooks,
+    catalogTotal,
+    catalogPage,
+    catalogPageSize: CATALOG_PAGE_SIZE,
+    setCatalogPage,
+    catalogTotalPages,
+    initializeCatalogFromServer,
+    isbnMap,
+    cacheBook,
+    ensureBookLoaded,
+    ensureBooksLoaded,
+    addBook,
+    selectedBook,
+    setSelectedBook,
+    cart,
+    addToCart,
+    updateCartQuantity,
+    removeFromCart,
+    undoRemove,
+    canUndo: undoStack.length > 0,
+    clearCart,
+    cartTotal,
+    cartCount,
+    wishlist,
+    toggleWishlist,
+    isInWishlist,
+    addReview,
+    updateProfile,
+    saveAddress,
+    deleteAddress,
+    orders,
+    placeOrder,
+    updateOrderStatus,
+    filters,
+    setFilters,
+    isCartOpen,
+    setIsCartOpen,
+    isWishlistOpen,
+    setIsWishlistOpen,
+    isCheckoutOpen,
+    setIsCheckoutOpen,
+    activeView,
+    setActiveView,
+    navigateToDashboard,
+    authReady,
+    user,
+    isAuthModalOpen,
+    setIsAuthModalOpen,
+    authModalTab,
+    setAuthModalTab,
+    pendingVerificationEmail,
+    setPendingVerificationEmail,
+    latestDispatchedCode,
+    setLatestDispatchedCode,
+    login,
+    signup,
+    verifyEmail,
+    forgotPassword,
+    resetPassword,
+    resendVerificationCode,
+    logout,
+  }), [
+    books,
+    catalogLoading,
+    catalogError,
+    retryCatalog,
+    catalogPageBooks,
+    catalogTotal,
+    catalogPage,
+    catalogTotalPages,
+    initializeCatalogFromServer,
+    isbnMap,
+    cacheBook,
+    ensureBookLoaded,
+    ensureBooksLoaded,
+    addBook,
+    selectedBook,
+    setSelectedBook,
+    cart,
+    addToCart,
+    updateCartQuantity,
+    removeFromCart,
+    undoRemove,
+    undoStack.length,
+    clearCart,
+    cartTotal,
+    cartCount,
+    wishlist,
+    toggleWishlist,
+    isInWishlist,
+    addReview,
+    updateProfile,
+    saveAddress,
+    deleteAddress,
+    orders,
+    placeOrder,
+    updateOrderStatus,
+    filters,
+    setFilters,
+    setCatalogPage,
+    isCartOpen,
+    setIsCartOpen,
+    isWishlistOpen,
+    setIsWishlistOpen,
+    isCheckoutOpen,
+    setIsCheckoutOpen,
+    activeView,
+    setActiveView,
+    navigateToDashboard,
+    authReady,
+    user,
+    isAuthModalOpen,
+    setIsAuthModalOpen,
+    authModalTab,
+    setAuthModalTab,
+    pendingVerificationEmail,
+    setPendingVerificationEmail,
+    latestDispatchedCode,
+    setLatestDispatchedCode,
+    login,
+    signup,
+    verifyEmail,
+    forgotPassword,
+    resetPassword,
+    resendVerificationCode,
+    logout,
+  ]);
+  /* eslint-enable react-hooks/exhaustive-deps */
+
   return (
-    <BookStoreContext.Provider
-      value={{
-        books,
-        catalogLoading,
-        catalogError,
-        retryCatalog,
-        catalogPageBooks,
-        catalogTotal,
-        catalogPage,
-        catalogPageSize: CATALOG_PAGE_SIZE,
-        setCatalogPage,
-        catalogTotalPages,
-        initializeCatalogFromServer,
-        isbnMap,
-        cacheBook,
-        ensureBookLoaded,
-        ensureBooksLoaded,
-        addBook,
-        selectedBook,
-        setSelectedBook,
-        cart,
-        addToCart,
-        updateCartQuantity,
-        removeFromCart,
-        undoRemove,
-        canUndo: undoStack.length > 0,
-        clearCart,
-        cartTotal,
-        cartCount,
-        wishlist,
-        toggleWishlist,
-        isInWishlist,
-        addReview,
-        updateProfile,
-        saveAddress,
-        deleteAddress,
-        orders,
-        placeOrder,
-        updateOrderStatus,
-        filters,
-        setFilters,
-        isCartOpen,
-        setIsCartOpen,
-        isWishlistOpen,
-        setIsWishlistOpen,
-        isCheckoutOpen,
-        setIsCheckoutOpen,
-        activeView,
-        setActiveView,
-        navigateToDashboard,
-        authReady,
-        user,
-        isAuthModalOpen,
-        setIsAuthModalOpen,
-        authModalTab,
-        setAuthModalTab,
-        pendingVerificationEmail,
-        setPendingVerificationEmail,
-        latestDispatchedCode,
-        setLatestDispatchedCode,
-        login,
-        signup,
-        verifyEmail,
-        forgotPassword,
-        resetPassword,
-        resendVerificationCode,
-        logout,
-      }}
-    >
+    <BookStoreContext.Provider value={providerValue}>
       {children}
     </BookStoreContext.Provider>
   );

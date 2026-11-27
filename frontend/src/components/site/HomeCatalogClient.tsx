@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useLayoutEffect, useState } from 'react';
+import React, { Profiler, useLayoutEffect, useState } from 'react';
 import { Alert, Button, Spin } from 'antd';
 import { useBookStore } from '@/context/BookStoreContext';
 import { StoreShell } from '@/components/site/StoreShell';
@@ -9,8 +9,19 @@ import { FilterBar } from '@/components/FilterBar';
 import type { BookListResponse } from '@/services/bookService';
 import type { CatalogUrlState } from '@/utils/catalogUrlState';
 import type { Book } from '@/types';
+import { homepageProfilerCallback } from '@/utils/devDebug';
 
 const PAGE_WINDOW = 4;
+
+const CatalogBookGrid = React.memo<{ books: Book[] }>(({ books }) => (
+  <div className="book-grid book-grid--home">
+    {books.map((book) => (
+      <SiteBookCard key={book.id} book={book} />
+    ))}
+  </div>
+));
+
+CatalogBookGrid.displayName = 'CatalogBookGrid';
 
 interface HomeCatalogClientProps {
   initialState: CatalogUrlState;
@@ -86,8 +97,9 @@ export function HomeCatalogClient({
   );
 
   return (
-    <StoreShell>
-      <div className="site-container">
+    <Profiler id="HomeCatalogClient" onRender={homepageProfilerCallback}>
+      <StoreShell>
+        <div className="site-container">
         <div className="home-toolbar">
           <div className="home-toolbar__left">
             <h1 className="home-toolbar__title">Books</h1>
@@ -137,11 +149,9 @@ export function HomeCatalogClient({
             <div className="empty-state__text">Please retry in a moment.</div>
           </div>
         ) : (
-          <div className="book-grid book-grid--home">
-            {visibleBooks.map((book) => (
-              <SiteBookCard key={book.id} book={book} />
-            ))}
-          </div>
+          <Profiler id="CatalogBookGrid" onRender={homepageProfilerCallback}>
+            <CatalogBookGrid books={visibleBooks} />
+          </Profiler>
         )}
 
         {totalPages > 1 && (
@@ -176,7 +186,8 @@ export function HomeCatalogClient({
             </button>
           </nav>
         )}
-      </div>
-    </StoreShell>
+        </div>
+      </StoreShell>
+    </Profiler>
   );
 }
