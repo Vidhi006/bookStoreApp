@@ -9,17 +9,32 @@ import { verifyToken } from '@/lib/jwt';
 import { Order } from '@/types';
 import { getAuthToken } from '@/lib/authCookie';
 
-export async function listOrders() {
+export async function listOrders(userId: string, isAdmin: boolean) {
   await connectMongoDB();
-  const orderQueue = await OrderModel.find().sort({ queuePosition: 1 });
-  return { totalInQueue: orderQueue.length, orders: orderQueue.map(mapOrder) };
+  const filter = isAdmin ? {} : { userId };
+  const orderQueue = await OrderModel.find(filter).sort({ queuePosition: 1 });
+  return {
+    totalInQueue: orderQueue.length,
+    orders: orderQueue.map(mapOrder),
+  };
 }
 
 export async function createOrder(request: NextRequest, body: Record<string, unknown>) {
-  await connectMongoDB();
   const token = getAuthToken(request);
   const payload = token ? verifyToken(token) : null;
-
+  if (!payload) {
+    return {
+      error: 'Please login to place an order.',
+      status: 401 as const,
+    };
+  }
+  if (!payload.isEmailVerified) {
+    return {
+      error: 'Please verify your email before placing an order.',
+      status: 403 as const,
+    };
+  }
+  await connectMongoDB();
   if (!body.customerName || !Array.isArray(body.items) || body.items.length === 0) {
     return {
       error: 'Customer name and at least one cart item are required.',
@@ -111,7 +126,7 @@ export async function createOrder(request: NextRequest, body: Record<string, unk
       items: purchaseItems,
       totalAmount: Number(body.totalAmount) || 0,
       shippingAddress: String(body.shippingAddress || 'Standard Delivery'),
-    }).catch(() => {});
+    }).catch(() => { });
   }
 
   const newOrder: Order = mapOrder(created);
