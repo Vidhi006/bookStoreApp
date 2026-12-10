@@ -71,6 +71,10 @@ export const userEndpoints = {
   profile: `${AUTH_ROOT}/profile`,
 } as const;
 
+export const notificationEndpoints = {
+  list: `${API_ROOT}/notifications`,
+} as const;
+
 // Base path for all book-related API endpoints.
 const BOOKS_ROOT = `${API_ROOT}/books`;
 
@@ -175,7 +179,8 @@ export const catalogEndpoints = {
  *
  * Cart data is stored in localStorage.
  * Wishlist data is stored in localStorage and also saved through
- * the user's profile API.
+ * the user's profile API. Wishlist low-stock alerts are read from
+ * the notifications API.
  *
  * We do not create fake API paths for these features.
  */

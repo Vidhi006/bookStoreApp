@@ -2,6 +2,16 @@
 
 This guide walks you through deploying your Bookstore application to Vercel in just a few minutes.
 
+> **Low-stock notifications:** MongoDB Change Streams require a persistent Node.js
+> process. Vercel serverless functions cannot guarantee that the watcher stays
+> connected. Run the backend on a long-lived Node.js host with
+> `ENABLE_BOOK_STOCK_CHANGE_WATCHER=true`; the frontend may remain on Vercel.
+> The MongoDB user must be allowed to enable change-stream pre/post images for
+> the `books` collection.
+> Low-stock alerts are generated when stock decreases from above
+> `LOW_STOCK_THRESHOLD` (default `4`) to that value or below. Notifications are
+> deduplicated by user, book, and low-stock cycle.
+
 ---
 
 ## Method 1: Deploy via Vercel GitHub Integration (Recommended)

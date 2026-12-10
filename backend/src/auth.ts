@@ -3,15 +3,7 @@ import Google from 'next-auth/providers/google';
 import { findOrCreateOAuthUser, OAuthProviderId } from '@/lib/oauthUser';
 
 /**
- * Auth.js is used only as the OAuth broker (Google / Facebook).
- *
- * The rest of the application keeps using its existing `bookhaven_auth` JWT
- * cookie. After Auth.js completes the provider handshake, `/api/auth/oauth-bridge`
- * mints that existing cookie, so password login and every protected API keep
- * working unchanged.
- *
- * Deliberately no database adapter: the app already has one Mongoose User model
- * and no duplicate user/account collections are created.
+ * Auth.js is used only as the OAuth broker
  */
 
 const AUTH_SECRET =
@@ -32,7 +24,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   providers: [
     Google({
+      //Google ko batata hai ki kaunsi application login request bhej rahi h
       clientId: process.env.AUTH_GOOGLE_ID || '',
+      //Application aur Google ke beech secure communication ke liye
       clientSecret: process.env.AUTH_GOOGLE_SECRET || '',
       authorization: {
         params: {
@@ -43,6 +37,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    //Check karta hai ki user ko sign-in allow karna hai ya nahi
     async signIn({ user, account, profile }) {
       if (!account || (account.provider !== 'google' && account.provider !== 'facebook')) {
         return false;
@@ -58,7 +53,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
       return true;
     },
-
+    //Auth.js ka JWT token create/update karta h
     async jwt({ token, user, account }) {
       if (user && account) {
         if (!user.email) {
@@ -78,7 +73,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       return token;
     },
-
+    //Session mein user ki relevant information expose karta h
     async session({ session, token }) {
       if (session.user) {
         session.user.id = (token.userId as string | undefined) || token.sub || '';

@@ -7,6 +7,7 @@ import {
 } from '@/lib/authStore';
 import { verifyToken } from '@/lib/jwt';
 import { getAuthToken } from '@/lib/authCookie';
+import { notifyUserForLowStockWishlistAddition } from '@/services/wishlistNotificationService';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,14 +39,36 @@ export async function PATCH(request: NextRequest) {
     if (!payload) return NextResponse.json({ error: 'Invalid or expired token.' }, { status: 401 });
 
     const body = await request.json();
+    const requestedWishlist: string[] | undefined = Array.isArray(body.wishlist)
+      ? Array.from(new Set<string>(
+          body.wishlist.filter((id: unknown): id is string => typeof id === 'string')
+        ))
+      : undefined;
+    const currentUser = requestedWishlist
+      ? await findUserById(payload.userId)
+      : null;
+    const addedWishlistBookIds = requestedWishlist?.filter(
+      (bookId) => !currentUser?.wishlist.includes(bookId)
+    ) || [];
     const updated = await updateUserProfile(payload.userId, {
       name: body.name,
       mobile: body.mobile,
       addresses: body.addresses,
-      wishlist: body.wishlist,
+      wishlist: requestedWishlist,
     });
 
     if (!updated) return NextResponse.json({ error: 'User not found.' }, { status: 404 });
+
+    for (const bookId of addedWishlistBookIds) {
+      try {
+        await notifyUserForLowStockWishlistAddition(payload.userId, bookId);
+      } catch (error) {
+        console.error(
+          `[wishlist notification] Could not process newly wishlisted book ${bookId}:`,
+          error
+        );
+      }
+    }
 
     return NextResponse.json({ success: true, user: sanitizeUser(updated) });
   } catch (err) {

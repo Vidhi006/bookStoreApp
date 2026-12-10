@@ -94,6 +94,20 @@ export interface User {
   wishlist?: string[];
 }
 
+export interface WishlistNotification {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  stock: number;
+  cycleId?: string;
+  type: 'low_stock_wishlist';
+  message: string;
+  isRead: boolean;
+  emailStatus?: 'pending' | 'sending' | 'sent' | 'failed' | 'uncertain';
+  emailError?: string;
+  createdAt: string;
+}
+
 export interface DispatchedEmail {
   id: string;
   to: string;

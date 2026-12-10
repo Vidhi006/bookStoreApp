@@ -4,6 +4,7 @@ node_modules/
 
 # Next.js build files
 .next/
+.next-dev/
 out/
 
 # Environment variables / secrets

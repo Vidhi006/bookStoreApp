@@ -1,6 +1,9 @@
+import mongoose from 'mongoose';
+import type { ClientSession } from 'mongoose';
 import { NextRequest } from 'next/server';
 import connectMongoDB from '@/lib/mongodb';
 import OrderModel from '@/models/Order';
+import type { IOrder } from '@/models/Order';
 import BookModel from '@/models/Book';
 import { mapOrder } from '@/lib/mappers';
 import { invalidateCatalogCache } from '@/lib/catalogCache';
@@ -8,6 +11,15 @@ import { addPurchaseToUser } from '@/lib/authStore';
 import { verifyToken } from '@/lib/jwt';
 import { Order } from '@/types';
 import { getAuthToken } from '@/lib/authCookie';
+
+class StockUnavailableError extends Error {}
+
+async function supportsMongoTransactions(): Promise<boolean> {
+  const db = mongoose.connection.db;
+  if (!db) throw new Error('MongoDB is not connected.');
+  const hello = await db.admin().command({ hello: 1 });
+  return Boolean(hello.setName || hello.msg === 'isdbgrid');
+}
 
 export async function listOrders(userId: string, isAdmin: boolean) {
   await connectMongoDB();
@@ -57,55 +69,89 @@ export async function createOrder(request: NextRequest, body: Record<string, unk
     requested.set(bookId, (requested.get(bookId) || 0) + quantity);
   }
 
+  const orderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
   const reserved: { id: string; quantity: number; stock: number }[] = [];
-  for (const [bookId, quantity] of Array.from(requested.entries())) {
-    const updated = await BookModel.findOneAndUpdate(
-      { id: bookId, stock: { $gte: quantity } },
-      { $inc: { stock: -quantity } },
-      { new: true }
-    );
+  let created: IOrder | null = null;
+  const orderData = (queuePosition: number) => ({
+    id: orderId,
+    customerName: body.customerName as string,
+    customerEmail: (body.customerEmail || 'customer@example.com') as string,
+    shippingAddress: (body.shippingAddress || 'Standard Delivery') as string,
+    items: body.items as Order['items'],
+    totalAmount: Number(body.totalAmount) || 0,
+    status: 'Pending' as const,
+    createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    orderDate: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' }),
+    queuePosition: queuePosition + 1,
+    ...(payload?.userId ? { userId: payload.userId } : {}),
+  });
 
-    if (!updated) {
-      await Promise.all(
-        reserved.map((line) => BookModel.updateOne({ id: line.id }, { $inc: { stock: line.quantity } }))
+  const reserveStock = async (session?: ClientSession) => {
+    reserved.length = 0;
+    for (const [bookId, quantity] of Array.from(requested.entries())) {
+      const update = BookModel.findOneAndUpdate(
+        { id: bookId, stock: { $gte: quantity } },
+        { $inc: { stock: -quantity } },
+        { returnDocument: 'after', ...(session ? { session } : {}) }
       );
-      const existing = await BookModel.findOne({ id: bookId }).lean();
-      const message = existing
-        ? `Only ${existing.stock} ${existing.stock === 1 ? 'copy' : 'copies'} of "${existing.title}" left in stock.`
-        : 'One of the books in your cart is no longer available.';
-      return { error: message, status: 409 as const };
+      const updated = await update;
+      if (!updated) {
+        const existingQuery = BookModel.findOne({ id: bookId });
+        if (session) existingQuery.session(session);
+        const existing = await existingQuery.lean();
+        const message = existing
+          ? `Only ${existing.stock} ${existing.stock === 1 ? 'copy' : 'copies'} of "${existing.title}" left in stock.`
+          : 'One of the books in your cart is no longer available.';
+        throw new StockUnavailableError(message);
+      }
+
+      reserved.push({ id: updated.id, quantity, stock: updated.stock });
+    }
+  };
+
+  if (await supportsMongoTransactions()) {
+    const session = await mongoose.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await reserveStock(session);
+        const count = await OrderModel.countDocuments().session(session);
+        const [order] = await OrderModel.create([orderData(count)], { session });
+        created = order;
+      });
+    } catch (error) {
+      if (error instanceof StockUnavailableError) {
+        return { error: error.message, status: 409 as const };
+      }
+      throw error;
+    } finally {
+      await session.endSession();
+    }
+  } else {
+    try {
+      await reserveStock();
+    } catch (error) {
+      if (error instanceof StockUnavailableError) {
+        return { error: error.message, status: 409 as const };
+      }
+      throw error;
     }
 
-    reserved.push({ id: bookId, quantity, stock: updated.stock });
+    try {
+      const count = await OrderModel.countDocuments();
+      created = await OrderModel.create(orderData(count));
+    } catch (error) {
+      await Promise.all(
+        reserved.map((line) =>
+          BookModel.updateOne({ id: line.id }, { $inc: { stock: line.quantity } })
+        )
+      );
+      invalidateCatalogCache();
+      throw error;
+    }
   }
 
+  if (!created) throw new Error('The order transaction completed without creating an order.');
   invalidateCatalogCache();
-
-  const count = await OrderModel.countDocuments();
-  const orderId = `ORD-${Date.now().toString(36).toUpperCase()}`;
-
-  let created;
-  try {
-    created = await OrderModel.create({
-      id: orderId,
-      customerName: body.customerName as string,
-      customerEmail: (body.customerEmail || 'customer@example.com') as string,
-      shippingAddress: (body.shippingAddress || 'Standard Delivery') as string,
-      items: body.items as Order['items'],
-      totalAmount: Number(body.totalAmount) || 0,
-      status: 'Pending',
-      createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      orderDate: new Date().toLocaleDateString('en-US', { month: 'long', day: 'numeric' }),
-      queuePosition: count + 1,
-      ...(payload?.userId ? { userId: payload.userId } : {}),
-    });
-  } catch (error) {
-    await Promise.all(
-      reserved.map((line) => BookModel.updateOne({ id: line.id }, { $inc: { stock: line.quantity } }))
-    );
-    invalidateCatalogCache();
-    throw error;
-  }
 
   if (payload?.userId) {
     const purchaseItems = (

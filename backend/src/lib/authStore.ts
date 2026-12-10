@@ -187,7 +187,10 @@ export async function updateUserProfile(
   if (Array.isArray(updates.addresses)) $set.addresses = updates.addresses;
   if (Array.isArray(updates.wishlist)) $set.wishlist = updates.wishlist;
 
-  return UserModel.findByIdAndUpdate(userId, { $set }, { new: true, runValidators: true });
+  return UserModel.findByIdAndUpdate(userId, { $set }, {
+    returnDocument: 'after',
+    runValidators: true,
+  });
 }
 
 // ── Purchase History ───────────────────────────────────
